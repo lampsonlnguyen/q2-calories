@@ -796,8 +796,8 @@ int export_diary(const char *diary_folder, const char *folder)
     struct part parts[] = {{.name = "user_activity.csv"}, {.name = "user_intake.csv"}, {.name = "user_tracked_day.csv"}};
     static const char *const heads[] = {
         "id,date,duration,burned_kcal,activity_code,specific_activity,description,mets,type,user_kcal\n",
-        "id,date_time,type,amount,unit,meal_code,meal_name,meal_source,meal_quantity,meal_unit,meal_serving_unit,kcal_per_100g,"
-        "carbs_per_100g,fat_per_100g,protein_per_100g\n",
+        ("id,date_time,type,amount,unit,meal_code,meal_name,meal_source,meal_quantity,meal_unit,meal_serving_unit,kcal_per_100g,"
+        "carbs_per_100g,fat_per_100g,protein_per_100g\n"),
         "day,calorie_goal,calories_tracked\n"}; /* without rows: they would replace the goals it has */
     time_t now = time(NULL);
     bool ok = true;
