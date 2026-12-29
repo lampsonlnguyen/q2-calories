@@ -72,6 +72,7 @@ static bool read_food(char *line, struct food *food)
     int cal = read_calories(part[2]);
     if (cal < 0)
         return false;
+    food->source = 0;
     food->out = *part[0] == 'o';
     food->cal = cal;
     snprintf(food->name, sizeof food->name, "%s", part[1]);
@@ -189,11 +190,19 @@ void typing_text(const struct typing *t, char out[NAME_SIZE])
 }
 
 /* A character as the key that types it. A digit's own code is apart from its key's. */
-static char key_of(char c)
+char typing_key(char c)
 {
     if (c >= 'a' && c <= 'z')
         return "22233344455566677778889999"[c - 'a'];
     return c >= '0' && c <= '9' ? (char)(c + 64) : c == ' ' ? ' ' : '1';
+}
+
+int typing_keys(const struct typing *t, char out[PRESS_LIMIT + 2])
+{
+    for (int i = 0; i < t->count; ++i)
+        out[i] = t->at[i].digit ? (char)(t->at[i].key + 64) : t->at[i].key;
+    out[t->count] = '\0';
+    return t->count;
 }
 
 /* The mistakes (one letter wrong, missing, too many, or two swapped) between typed and the best beginning of name. */
@@ -229,7 +238,7 @@ static int mistakes(const char *typed, int n, const char *name, int limit)
     return best;
 }
 
-struct query { char text[NAME_SIZE], keys[PRESS_LIMIT + 1]; int text_n, keys_n; };
+struct query { char text[NAME_SIZE], keys[PRESS_LIMIT + 2]; int text_n, keys_n; };
 
 /* How good a match is, lower being better; -1 for none. What begins the name comes before what begins a later word: quick
  * presses of one key are a letter in one reading and several in the other, and both should be in sight. */
@@ -239,13 +248,13 @@ static int rate(const struct query *q, const char *food_name, struct match *matc
     folded(name, food_name);
     int n = (int)strlen(name), best = -1;
     for (int i = 0; i <= n; ++i)
-        keys[i] = name[i] ? key_of(name[i]) : '\0';
+        keys[i] = name[i] ? typing_key(name[i]) : '\0';
     if (!strcmp(name, q->text)) {
         match->how = BY_TEXT;
         return 0;
     }
     for (int i = 0; i < n; ++i) {
-        if (i && name[i - 1] != ' ' && name[i - 1] != '-')
+        if (i && name[i - 1] != ' ' && name[i - 1] != '-' && name[i - 1] != '(')
             continue;
         int rating = -1, how = BY_TEXT;
         if (!strncmp(name + i, q->text, (size_t)q->text_n))
@@ -272,18 +281,31 @@ static int rate(const struct query *q, const char *food_name, struct match *matc
     return best;
 }
 
+static void start_query(struct query *q, const struct typing *t)
+{
+    typing_text(t, q->text);
+    for (char *c = q->text; *c; ++c)
+        *c = (char)tolower((unsigned char)*c);
+    q->text_n = (int)strlen(q->text);
+    q->keys_n = typing_keys(t, q->keys);
+}
+
+void foods_reading(const struct typing *t, const char *name, struct match *match)
+{
+    struct query q = {0};
+    start_query(&q, t);
+    int rating = rate(&q, name, match);
+    if (rating < 0 || rating > 5)
+        match->how = BY_GUESS;
+}
+
 int foods_match(const struct foods *f, const struct typing *t, bool out, struct match *found, int limit)
 {
     struct query q = {0};
     int count = 0, ratings[16];
     if (limit > 16)
         limit = 16;
-    typing_text(t, q.text);
-    for (char *c = q.text; *c; ++c)
-        *c = (char)tolower((unsigned char)*c);
-    q.text_n = (int)strlen(q.text);
-    for (int i = 0; i < t->count; ++i)
-        q.keys[q.keys_n++] = t->at[i].digit ? (char)(t->at[i].key + 64) : t->at[i].key;
+    start_query(&q, t);
     for (int i = 0; i < f->mine_count + f->built_in_count; ++i) {
         const struct food *food = i < f->mine_count ? &f->mine[i] : &f->built_in[i - f->mine_count];
         if (food->out != out)

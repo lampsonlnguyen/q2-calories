@@ -16,6 +16,10 @@ static const char *const part_names[PARTS] = {"Morning", "Noon", "Evening"};
 enum { KEY_DELETE = 3, KEY_DIGITS = 7, KEY_SPACE = 11 };
 static char letter_key(int i) { return i == KEY_SPACE ? ' ' : (char)('1' + i / 4 * 3 + i % 4); }
 
+/* On NAME there is room for four of what was found: the last one leads to the others, if there are more. */
+static int shown(const struct app *app) { return app->found_count < SUGGESTIONS ? app->found_count : SUGGESTIONS; }
+static bool more(const struct app *app, int i) { return app->found_count > SUGGESTIONS && i == SUGGESTIONS - 1; }
+
 struct box { int x, y, w, h, code; };
 /* The boxes of the page that are pressed: on NAME the suggestions, then the keys. */
 static int boxes(const struct app *app, struct box out[SUGGESTIONS + KEYS])
@@ -25,7 +29,7 @@ static int boxes(const struct app *app, struct box out[SUGGESTIONS + KEYS])
         for (; n < 2; ++n)
             out[n] = (struct box){18 + n * 173, 82, 166, 150, n};
     if (app->screen == NAME) {
-        for (; n < app->found_count; ++n)
+        for (; n < shown(app); ++n)
             out[n] = (struct box){14 + n % 2 * 176, 74 + n / 2 * 36, 171, 32, n};
         for (int i = 0; i < KEYS; ++i)
             out[n++] = (struct box){14 + i % 4 * 88, 150 + i / 4 * 48, 83, 43, SUGGESTIONS + i};
@@ -49,7 +53,7 @@ static int box_at(const struct app *app, int x, int y)
     return -1;
 }
 
-static bool is_list(const struct app *app) { return app->screen == DAY || app->screen == HISTORY || app->screen == MINE; }
+static bool is_list(const struct app *app) { return app->screen == DAY || app->screen == RESULTS || app->screen == HISTORY || app->screen == MINE; }
 static bool can_focus(const struct row *row) { return row->type != SECTION && row->type != NOTE; }
 static int view_height(const struct app *app) { return HEIGHT - app->look.bar_h; }
 
@@ -88,6 +92,12 @@ static void list_rows(struct app *app)
         }
         app->height += 10;
         add_row(app, MY_FOODS, 0, h);
+    } else if (app->screen == RESULTS) {
+        bool new_name = app->found_count && !app->found[app->found_count - 1].food;
+        if (new_name)
+            add_row(app, NEW_NAME, app->found_count - 1, h);
+        for (int i = 0; i < app->found_count - new_name; ++i)
+            add_row(app, RESULT, i, app->look.tall_h);
     } else if (app->screen == HISTORY) {
         for (int i = 0; i < app->day_count; ++i)
             add_row(app, HISTORY_DAY, i, app->look.tall_h);
@@ -153,19 +163,52 @@ static void show_day(struct app *app, int day)
     go(app, DAY);
 }
 
+static void add_found(struct app *app, const struct match *match)
+{
+    if (app->found_count == RESULT_LIMIT)
+        return;
+    for (int i = 0; i < app->found_count; ++i)
+        if (same_name(app->found[i].food->name, match->food->name))
+            return;
+    app->found[app->found_count++] = *match;
+}
+
+static void search_pack(struct app *app, int pack, bool corrected, int *stored)
+{
+    int from = *stored, room = pack ? (RESULT_LIMIT - from) / (PACKS - pack) : RESULT_LIMIT / 2;
+    int count = pack_search(&app->packs[pack], &app->typing, corrected, app->stored + from, room);
+    for (int i = from; i < from + count; ++i) {
+        struct match match = {.food = &app->stored[i]};
+        foods_reading(&app->typing, match.food->name, &match);
+        add_found(app, &match);
+    }
+    *stored += count;
+}
+
 static void suggest(struct app *app)
 {
-    app->found_count = foods_match(&app->foods, &app->typing, app->out, app->found, SUGGESTIONS);
+    struct match own[16];
+    int count = foods_match(&app->foods, &app->typing, app->out, own, app->typing.count ? 16 : SUGGESTIONS), stored = 0;
+    app->found_count = 0;
+    for (int i = 0; i < count; ++i)
+        if (own[i].how != BY_GUESS)
+            add_found(app, &own[i]);
+    if (!app->out)
+        search_pack(app, 0, false, &stored);
+    /* A likely mistake in a common name comes before a rare brand that is spelled so. */
+    for (int i = 0; i < count; ++i)
+        if (own[i].how == BY_GUESS)
+            add_found(app, &own[i]);
+    for (int i = 1; i < PACKS && !app->out; ++i)
+        search_pack(app, i, false, &stored);
+    if (!app->found_count && !app->out)
+        search_pack(app, 0, true, &stored);
     if (!app->typing.count)
         return;
     char text[NAME_SIZE];
     typing_text(&app->typing, text);
-    if (app->found_count && same_name(app->found[0].food->name, text))
-        return;
-    /* The last box is for the name as it was typed. */
-    if (app->found_count == SUGGESTIONS)
-        --app->found_count;
-    app->found[app->found_count++] = (struct match){.food = NULL};
+    if (!app->found_count || !same_name(app->found[0].food->name, text))
+        app->found[app->found_count++] = (struct match){.food = NULL}; /* for the name as it was typed */
 }
 
 static void start_name(struct app *app)
@@ -184,22 +227,42 @@ static void start_new(struct app *app, int part)
     go(app, KIND);
 }
 
-static void open_value(struct app *app, const char *name, int cal)
+static void open_value(struct app *app, const struct food *picked, const char *name, int cal)
 {
     if (name != app->name)
         snprintf(app->name, sizeof app->name, "%s", name);
     const struct food *food = foods_find(&app->foods, app->name, app->out), *usual = foods_built_in(&app->foods, app->name, app->out);
-    if (cal < 0)
-        cal = food ? food->cal : app->out ? 150 : 200;
     /* A line of the owner's own with a serving says more than the built-in one. */
     if (food && *food->serving)
         usual = food;
+    if (picked && picked->source)
+        usual = picked;
+    if (!food)
+        food = usual;
+    if (cal < 0)
+        cal = food ? food->cal : app->out ? 150 : 200;
     if (usual)
-        snprintf(app->hint, sizeof app->hint, "About %d cal " DOT_SIGN " %s", usual->cal, usual->serving);
+        snprintf(app->hint, sizeof app->hint, "%d cal " DOT_SIGN " %s%s%s", usual->cal, usual->serving, usual->source ? " " DOT_SIGN " " : "",
+                 pack_source(usual->source));
     else
         snprintf(app->hint, sizeof app->hint, "%s", food ? "From My Foods" : "New " DOT_SIGN " saved to My Foods");
     app->cal = (float)cal;
     go(app, VALUE);
+}
+
+/* One of what was found, or the name as it was typed. */
+static void pick(struct app *app, int i, int row)
+{
+    const struct food *food = app->found[i].food;
+    char text[NAME_SIZE];
+    typing_text(&app->typing, text);
+    size_t n = strlen(text);
+    while (n && text[n - 1] == ' ')
+        text[--n] = '\0';
+    if (!food && !n)
+        return;
+    app->chosen = row;
+    open_value(app, food, food ? food->name : text, -1);
 }
 
 static void press_key(struct app *app, int i, int64_t now)
@@ -228,10 +291,10 @@ static void press_key(struct app *app, int i, int64_t now)
         t->at[t->count++] = press;
         app->typed_at = now;
     }
-    int keys_before = app->found_count, focus = app->focus;
+    int keys_before = shown(app), focus = app->focus;
     suggest(app);
     if (focus >= keys_before) /* the wheel stays on its key */
-        app->focus = focus - keys_before + app->found_count;
+        app->focus = focus - keys_before + shown(app);
     else
         app->focus = 0;
 }
@@ -284,15 +347,10 @@ static void activate(struct app *app, int code, int64_t now)
     case NAME:
         if (code >= SUGGESTIONS)
             press_key(app, code - SUGGESTIONS, now);
-        else if (code < app->found_count) {
-            char text[NAME_SIZE];
-            typing_text(&app->typing, text);
-            size_t n = strlen(text);
-            while (n && text[n - 1] == ' ')
-                text[--n] = '\0';
-            if (app->found[code].food || n)
-                open_value(app, app->found[code].food ? app->found[code].food->name : text, -1);
-        }
+        else if (code < app->found_count && more(app, code))
+            go(app, RESULTS);
+        else if (code < app->found_count)
+            pick(app, code, -1);
         break;
     case VALUE:
         if (code == DELETE && !app->sure)
@@ -305,6 +363,7 @@ static void activate(struct app *app, int code, int64_t now)
         app->focus = code;
         switch (row.type) {
         case SUMMARY: go(app, HISTORY); break;
+        case NEW_NAME: case RESULT: pick(app, row.index, code); break;
         case ADD: start_new(app, row.index); break;
         case ADD_MINE: start_new(app, -1); break;
         case MY_FOODS: app->failed = false; go(app, MINE); break;
@@ -314,7 +373,7 @@ static void activate(struct app *app, int code, int64_t now)
             app->change = row.index;
             app->part = entry->part;
             app->out = entry->out;
-            open_value(app, entry->name, entry->cal);
+            open_value(app, NULL, entry->name, entry->cal);
             break;
         }
         case MY_FOOD: {
@@ -322,7 +381,7 @@ static void activate(struct app *app, int code, int64_t now)
             app->change = row.index;
             app->part = -1;
             app->out = food->out;
-            open_value(app, food->name, food->cal);
+            open_value(app, NULL, food->name, food->cal);
             break;
         }
         default: break;
@@ -355,8 +414,13 @@ static void back(struct app *app)
         app->focus = out;
         break;
     }
+    case RESULTS: go(app, NAME); break;
     case VALUE:
-        if (app->change < 0) {
+        if (app->change < 0 && app->chosen >= 0) {
+            go(app, RESULTS);
+            app->focus = app->chosen;
+            reveal(app);
+        } else if (app->change < 0) {
             go(app, NAME);
             suggest(app);
         } else if (app->part < 0) go_row(app, MINE, MY_FOOD, app->change);
@@ -417,7 +481,7 @@ static void turn(struct app *app, int steps, int64_t now)
     } else if (app->screen == KIND)
         app->focus = steps > 0;
     else { /* round and round, as on Q2 Pod's own keyboard */
-        int count = app->found_count + KEYS;
+        int count = shown(app) + KEYS;
         app->focus = ((app->focus + steps) % count + count) % count;
     }
 }
@@ -524,8 +588,8 @@ void app_input(struct app *app, const char *message, int64_t now)
         if (a == RETURN_KEY)
             back(app);
         else if (a == CENTRE_KEY)
-            activate(app, app->screen == VALUE ? SAVE : app->screen == NAME && app->focus >= app->found_count ?
-                          app->focus - app->found_count + SUGGESTIONS : app->focus, now);
+            activate(app, app->screen == VALUE ? SAVE : app->screen == NAME && app->focus >= shown(app) ?
+                          app->focus - shown(app) + SUGGESTIONS : app->focus, now);
     }
 }
 
@@ -584,6 +648,11 @@ void app_init(struct app *app, const char *folder, const struct tm *now)
     snprintf(built_in, sizeof built_in, "%.420s/defaults/foods.tsv", folder);
     snprintf(mine, sizeof mine, "%.440s/foods.tsv", app->diary.folder);
     foods_load(&app->foods, built_in, mine);
+    static const char *const packs[PACKS] = {"foods", "brands", "openfoodfacts"};
+    for (int i = 0; i < PACKS; ++i) {
+        snprintf(built_in, sizeof built_in, "%.420s/defaults/%s.fdb", folder, packs[i]);
+        pack_open(&app->packs[i], built_in);
+    }
     app_clock(app, now);
 }
 
@@ -690,6 +759,28 @@ static void draw_row(const struct app *app, const struct canvas *c, int i)
     case NOTE:
         label(c, SMALL, LEFT, x, y, end - x, h, "What you add is remembered here.", look->quiet);
         break;
+    case NEW_NAME: {
+        char name[NAME_SIZE];
+        typing_text(&app->typing, name);
+        stroke(c, x + 1, middle, x + 13, middle, 2, ink);
+        stroke(c, x + 7, middle - 6, x + 7, middle + 6, 2, ink);
+        snprintf(text, sizeof text, "New: %s", name);
+        label(c, BODY, LEFT, x + 24, y, end - x - 24, h, text, ink);
+        break;
+    }
+    case RESULT: {
+        const struct food *food = app->found[row->index].food;
+        commas(number, sizeof number, food->cal);
+        label(c, BODY, RIGHT, x, y + 4, end - x, h / 2, number, ink);
+        plain_text(text, sizeof text, food->name);
+        label(c, BODY, LEFT, x, y + 4, end - x - text_width(c, BODY, number) - 12, h / 2, text, ink);
+        const struct food *usual = *food->serving ? food : foods_built_in(&app->foods, food->name, food->out);
+        const char *source = food->source ? pack_source(food->source) : food >= app->foods.mine && food < app->foods.mine + MINE_LIMIT ? "My Foods" : "";
+        snprintf(text, sizeof text, "%s%s%s", usual && usual->cal == food->cal ? usual->serving : "",
+                 usual && usual->cal == food->cal && *source ? " " DOT_SIGN " " : "", source);
+        label(c, SMALL, LEFT, x, y + h / 2 + 2, end - x, h / 2 - 6, text, soft);
+        break;
+    }
     case HISTORY_DAY: {
         const struct totals *sum = &app->days[row->index];
         day_name(app, sum->day, text);
@@ -760,11 +851,11 @@ static void draw_name(const struct app *app, const struct canvas *c, int64_t now
     if (!app->typing.count)
         label(c, BODY, LEFT, 32, 36, 310, 32, app->out ? "Activity" : "Food or drink", look->quiet);
     /* A long name keeps its end in sight. */
-    const char *shown = typed;
-    while (text_width(c, BODY, shown) > 300)
-        ++shown;
-    int x = 26 + text_width(c, BODY, shown);
-    label(c, BODY, LEFT, 26, 36, 310, 32, shown, look->ink);
+    const char *tail = typed;
+    while (text_width(c, BODY, tail) > 300)
+        ++tail;
+    int x = 26 + text_width(c, BODY, tail);
+    label(c, BODY, LEFT, 26, 36, 310, 32, tail, look->ink);
     if (*rest)
         label(c, BODY, LEFT, x + 2, 36, 350 - x, 32, rest, look->quiet);
     fill(c, x, 42, 2, 20, look->lit);
@@ -775,13 +866,16 @@ static void draw_name(const struct app *app, const struct canvas *c, int64_t now
 
     struct box box[SUGGESTIONS + KEYS];
     int n = boxes(app, box);
-    for (int i = 0; i < app->found_count; ++i) {
+    for (int i = 0; i < shown(app); ++i) {
         const struct food *food = app->found[i].food;
         bool lit = app->focus == i;
         uint32_t ink = lit ? look->lit_ink : look->ink;
         char number[24] = "New";
         button(app, c, &box[i], 8, lit, NULL);
-        if (food) {
+        if (more(app, i)) {
+            snprintf(name, sizeof name, "More");
+            snprintf(number, sizeof number, "%d", app->found_count - i);
+        } else if (food) {
             commas(number, sizeof number, food->cal);
             plain_text(name, sizeof name, food->name);
         } else
@@ -793,7 +887,7 @@ static void draw_name(const struct app *app, const struct canvas *c, int64_t now
     for (int i = 0; i < KEYS; ++i) {
         const struct box *key = &box[n - KEYS + i];
         char text[12];
-        bool lit = app->focus == app->found_count + i;
+        bool lit = app->focus == shown(app) + i;
         if (i == KEY_DELETE) snprintf(text, sizeof text, "Del");
         else if (i == KEY_DIGITS) snprintf(text, sizeof text, "%s", app->digits ? "abc" : "123");
         else if (i == KEY_SPACE) snprintf(text, sizeof text, "%s", app->digits ? "0" : "space");
@@ -876,6 +970,7 @@ void app_draw(const struct app *app, uint32_t *pixels, unsigned stride, int64_t 
     switch (app->screen) {
     case DAY: snprintf(title, sizeof title, "%s", day); break;
     case KIND: snprintf(title, sizeof title, "Add to %s", where); break;
+    case RESULTS: snprintf(title, sizeof title, "Results"); break;
     case HISTORY: snprintf(title, sizeof title, "History"); break;
     case MINE: snprintf(title, sizeof title, "My Foods"); break;
     default: snprintf(title, sizeof title, "%s " DOT_SIGN " %s", where, kind); break;

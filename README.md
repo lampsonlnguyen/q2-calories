@@ -32,7 +32,15 @@ in	Mom's Soup	320	1 bowl
 out	Evening Walk	110	25 min
 ```
 
-The app comes with [some 300 foods and 48 activities](defaults/foods.tsv). Their values are typical ones, rounded: portions and recipes differ, and activities are for 30 minutes at an average weight. Take them as a start and set your own.
+The app comes with [a short list of its own](defaults/foods.tsv): some 300 common foods, and 48 activities for 30 minutes at an average weight. Those values are typical ones, rounded. Behind it are public food databases, all on the card: nothing needs Wi-Fi, a key or an account. When more is found than fits, **More** opens the whole list, with the serving and the source of each.
+
+| Database | Foods in the app | Licence |
+|---|---|---|
+| [USDA FoodData Central](https://fdc.nal.usda.gov/), [Canadian Nutrient File](https://www.canada.ca/en/health-canada/services/food-nutrition/healthy-eating/nutrient-data.html), [UK CoFID](https://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid), [Ciqual](https://ciqual.anses.fr/) | about 18,000 | Public domain; open licences with credit |
+| USDA Branded Foods | about 398,000 | Public domain |
+| [Open Food Facts](https://world.openfoodfacts.org) | about 448,000, the most looked-up | [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) |
+
+[DATA-SOURCES.txt](DATA-SOURCES.txt) has the credits in full. Contains data from Open Food Facts, available under the Open Database License. Portions and recipes differ, and people type in much of the brands' data: check a value that looks odd against the package.
 
 ## Files
 
@@ -48,10 +56,12 @@ Unzip `q2-calories.zip` onto the root of the SD card, so that `.calories` is the
 make check                                # tests, on a computer
 make screenshots                          # the pictures above (needs Pillow)
 sh tools/sysroot.sh ~/.cache/q2/sysroot   # once: Q2 libraries and headers
-make                                      # dist/q2-calories.zip (needs clang, lld, zip)
+make                                      # dist/q2-calories.zip (needs clang, lld, zip, python3 with openpyxl and xlrd)
 ```
 
-To release, set `VERSION` and push the tag, such as `v0.1.0`.
+The first `make` downloads about 2 GB of food data, which `tools/fooddata.py` turns into some 66 MB. `build/query defaults 22626` (after `make build/query`) shows what it answers to typed keys.
+
+To release, set `VERSION` and push the tag, such as `v0.2.0`.
 
 ## Credits
 
