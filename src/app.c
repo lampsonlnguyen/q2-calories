@@ -77,8 +77,9 @@ static void add_row(struct app *app, int type, int index, int h)
     app->height += h;
 }
 
-static const char *const notes[] = {"Send your diary to your own servers.", "On a computer, copy defaults/servers.example.ini",
-                                    "to userdata/servers.ini and fill in yours.", "SparkyFitness, Schautrack, NutriTrace, wger,",
+static const char *const notes[] = {"Send your diary to your own servers.", "On a computer, copy the app's",
+                                    "defaults/servers.example.ini to",
+                                    "userdata/servers.ini and fill in yours.", "SparkyFitness, Schautrack, NutriTrace, wger,",
                                     "Home Assistant, InfluxDB, Intervals.icu,", "WebDAV and webhooks."};
 enum { NOTES = sizeof notes / sizeof *notes };
 
