@@ -30,8 +30,13 @@ cp "$out/usr/include/mipsel-linux-gnu/gnu/stubs-o32_hard.h" \
     "$out/usr/include/mipsel-linux-gnu/gnu/stubs-o32_hard_2008.h"
 unsquashfs -q -n -d "$tmp/root" "$rootfs" lib usr/lib >/dev/null
 for lib in lib/ld-linux-mipsn8.so.1 lib/libc.so.6 lib/libpthread.so.0 \
-    lib/libm.so.6 lib/libgcc_s.so.1; do
+    lib/libm.so.6 lib/libgcc_s.so.1 usr/lib/libcurl.so.4; do
     test -f "$tmp/root/$lib" || { echo "Missing Q2 runtime library: $lib" >&2; exit 1; }
     cp -L "$tmp/root/$lib" "$out/lib/"
 done
+# curl's headers are the same for every machine. CI installs libcurl4-openssl-dev.
+for headers in /usr/include/curl "/usr/include/$(gcc -print-multiarch)/curl"; do
+    [ ! -d "$headers" ] || cp -R "$headers" "$out/usr/include/"
+done
+test -f "$out/usr/include/curl/curl.h" || { echo "Install libcurl4-openssl-dev first." >&2; exit 1; }
 echo "$out"

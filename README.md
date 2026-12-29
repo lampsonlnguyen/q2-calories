@@ -1,6 +1,6 @@
 # Calories
 
-A simple calorie tracker for the Shanling Q2 running [Q2 Pod](https://github.com/DiamondBond/q2-pod). One page for the day, few keys to press, and it works offline.
+A simple calorie tracker for the Shanling Q2 running [Q2 Pod](https://github.com/DiamondBond/q2-pod). One page for the day, few keys to press, and it works offline. It can send the diary to your own servers too.
 
 | | | |
 |---|---|---|
@@ -32,7 +32,7 @@ in	Mom's Soup	320	1 bowl
 out	Evening Walk	110	25 min
 ```
 
-The app comes with [a short list of its own](defaults/foods.tsv): some 300 common foods, and 48 activities for 30 minutes at an average weight. Those values are typical ones, rounded. Behind it are public food databases, all on the card: nothing needs Wi-Fi, a key or an account. When more is found than fits, **More** opens the whole list, with the serving and the source of each.
+The app comes with [a short list of its own](defaults/foods.tsv): some 300 common foods, and 48 activities for 30 minutes at an average weight. Those values are typical ones, rounded. Behind it are public food databases, all on the card: they need no Wi-Fi, key or account. When more is found than fits, **More** opens the whole list, with the serving and the source of each.
 
 | Database | Foods in the app | Licence |
 |---|---|---|
@@ -42,9 +42,34 @@ The app comes with [a short list of its own](defaults/foods.tsv): some 300 commo
 
 [DATA-SOURCES.txt](DATA-SOURCES.txt) has the credits in full. Contains data from Open Food Facts, available under the Open Database License. Portions and recipes differ, and people type in much of the brands' data: check a value that looks odd against the package.
 
+## Your own servers
+
+The app can send what you log to these, one or several at once:
+
+| Server | What it gets |
+|---|---|
+| [SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness) | Every food and activity |
+| [Schautrack](https://github.com/schaurian/schautrack) | Every food; activities as entries below 0 |
+| [NutriTrace](https://github.com/TraceApps/nutritrace) | Activities only: its API takes no food that is not in its own list |
+| [wger](https://github.com/wger-project/wger) | Each day's totals, as two measurements: its food diary takes only its own ingredients |
+| [Home Assistant](https://www.home-assistant.io) | Today's totals, as three sensors |
+| InfluxDB 2, or anything that takes its writes | Each day's totals, for Grafana and the like |
+| [Intervals.icu](https://intervals.icu) (not your own) | Each day's intake |
+| WebDAV: Nextcloud, a NAS | A CSV file for each month |
+| Webhook: Node-RED, n8n, a script | Every change, as JSON |
+
+On a computer, copy `defaults/servers.example.ini` in the app's folder to `userdata/servers.ini` and fill in yours: the file says where each server keeps its keys. The next time the app opens with Wi-Fi on, it sends all that is in the diary, and from then on what you add, change or delete. **Sync**, at the end of the page, shows how each one is doing.
+
+- It goes one way. The Q2 is the original: what you change on a server stays there, until you change the same entry here.
+- Keys are in plain text on the card, where other apps can read them. Make one just for the Q2.
+- Without a Wi-Fi link nothing is lost: it goes the next time.
+- Morning, Noon and Evening are breakfast, lunch and dinner there. The app does not ask how long an activity took: servers that want to know get an estimate, from 30 minutes at the usual calories.
+- An activity that is deleted here stays in NutriTrace with 0 calories, since its API can't delete.
+- `userdata/sync.log` says what went wrong, without your keys.
+
 ## Files
 
-Everything stays on the card, in the app's `userdata` folder: `foods.tsv`, and a log for each month (`log-2026-12.tsv`), both plain text. Updates leave them alone; removing the app deletes them.
+Everything is on the card, in the app's `userdata` folder: `foods.tsv`, and a log for each month (`log-2026-12.tsv`), both plain text. It leaves the card only for the servers you set up. Updates leave them alone; removing the app deletes them.
 
 ## Install
 

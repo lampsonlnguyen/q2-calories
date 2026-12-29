@@ -18,7 +18,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld make gcc python3 zip unzip file squashfs-tools curl binutils python3-openpyxl python3-xlrd
+          sudo apt-get install -y clang lld make gcc python3 zip unzip file squashfs-tools curl binutils python3-openpyxl python3-xlrd libcurl4-openssl-dev
       - name: Test, with sanitizers too
         run: |
           make check CFLAGS="-O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all"
@@ -46,7 +46,7 @@ jobs:
       - name: Verify install package
         run: |
           unzip -t dist/q2-calories.zip
-          test "$(unzip -Z1 dist/q2-calories.zip | sort)" = "$(printf '.calories/%s\n' DATA-SOURCES.txt LICENSE defaults/brands.fdb defaults/foods.fdb defaults/foods.tsv defaults/openfoodfacts.fdb icon-40.png icon.png pane.png q2-calories q2app | sort)"
+          test "$(unzip -Z1 dist/q2-calories.zip | sort)" = "$(printf '.calories/%s\n' DATA-SOURCES.txt LICENSE defaults/brands.fdb defaults/foods.fdb defaults/foods.tsv defaults/openfoodfacts.fdb defaults/servers.example.ini icon-40.png icon.png pane.png q2-calories q2app | sort)"
           file dist/.calories/q2-calories | grep -E 'ELF 32-bit LSB.*MIPS'
           readelf -d -W dist/.calories/q2-calories
           readelf --dyn-syms -W dist/.calories/q2-calories | tee symbols | grep __stack_chk_fail

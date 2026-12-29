@@ -110,6 +110,7 @@ int main(void)
     sigemptyset(&action.sa_mask);
     sigaction(SIGTERM, &action, NULL);
     sigaction(SIGINT, &action, NULL);
+    signal(SIGPIPE, SIG_IGN); /* with NOSIGNAL libcurl leaves it to us */
 
     int fb = open("/dev/fb0", O_RDWR | O_CLOEXEC);
     struct fb_fix_screeninfo fix;
@@ -143,6 +144,8 @@ int main(void)
     localtime_r(&date, &now);
     mkdir(q2_app_path("userdata"), 0755);
     app_init(&app, q2_app_dir(), &now);
+    static char built_in[512];
+    snprintf(built_in, sizeof built_in, "%s", q2_app_path("defaults/foods.tsv"));
     int minute = -1, result = 0;
     while (!stopping && !app.quit) {
         date = time(NULL);
@@ -152,10 +155,19 @@ int main(void)
             configure(&app, minute); /* Light Mode can follow the clock */
             app_clock(&app, &now);
         }
+        if (app.syncing && !sync_poll(&app.servers))
+            app_syncing(&app, false);
+        if (app.sync_wanted && !app.syncing) {
+            if (sync_start(&app.servers, app.diary.folder, built_in, app.today))
+                app_syncing(&app, true);
+            app.sync_wanted = false;
+        }
         int wait = app_tick(&app, monotonic_ms());
         show(&app);
         if (wait < 0)
             wait = (60 - now.tm_sec % 60) * 1000;
+        if (app.syncing && wait > 250)
+            wait = 250;
         struct pollfd ready = {.fd = input, .events = POLLIN};
         int events = poll(&ready, 1, wait);
         if ((events < 0 && errno != EINTR) || (events > 0 && !(ready.revents & POLLIN))) {
@@ -172,6 +184,7 @@ int main(void)
             app_input(&app, message, monotonic_ms());
         }
     }
+    sync_stop();
     if (panel.visible != front) {
         panel.var.yoffset = front;
         ioctl(fb, FBIOPAN_DISPLAY, &panel.var);
@@ -180,5 +193,5 @@ int main(void)
     unlink(INPUT_SOCKET);
     munmap(memory, fix.smem_len);
     close(fb);
-    return result;
+    _exit(result); /* not through exit(): a request that was left behind may still use what its handlers clean up */
 }

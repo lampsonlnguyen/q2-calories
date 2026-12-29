@@ -196,7 +196,7 @@ static void check_flow(void)
     wheel(2);
     centre();
     CHECK(app.screen == DAY && app.diary.count == 1);
-    has("userdata/log-2026-12.tsv", "2026-12-29\tmorning\tin\t100\tApple\n");
+    has("userdata/log-2026-12.tsv", "2026-12-29\tmorning\tin\t100\tApple\t");
     has("userdata/foods.tsv", "in\tApple\t100\n");
 
     open_name(false); /* the last one comes first, with its value, before anything is typed */
@@ -226,7 +226,7 @@ static void check_flow(void)
     CHECK(app.screen == DAY && app.diary.count == 2);
     has("userdata/foods.tsv", "in\tLams Stew\t420\nin\tApple\t100\n");
 
-    app.focus = app.row_count - 2; /* evening */
+    app.focus = app.row_count - 3; /* evening */
     centre(), wheel(1), centre();
     CHECK(app.out);
     picture("name-outtake");
@@ -235,7 +235,7 @@ static void check_flow(void)
     CHECK(!strcmp(first(), "Running"));
     app.focus = 0;
     centre(), centre();
-    has("userdata/log-2026-12.tsv", "evening\tout\t330\tRunning\n");
+    has("userdata/log-2026-12.tsv", "evening\tout\t330\tRunning\t");
     struct totals sum = diary_total(&app.diary, 20261229, -1);
     CHECK(sum.in == 520 && sum.out == 330);
     app.focus = 0, app.scroll = 0;
@@ -260,7 +260,7 @@ static void check_flow(void)
     tap(110, 265);
     CHECK(app.diary.count == 1 && app.screen == DAY);
 
-    app.focus = app.row_count - 1;
+    app.focus = app.row_count - 2;
     centre();
     CHECK(app.screen == MINE && app.foods.mine_count == 3);
     picture("my-foods");
@@ -371,6 +371,38 @@ static void check_history(void)
     app_clock(&app, &today);
 }
 
+static void check_sync_page(void)
+{
+    while (app.screen != DAY) back();
+    app.focus = app.row_count - 1;
+    centre();
+    CHECK(app.screen == SYNC && app.rows[0].type == NOTE);
+    centre();
+    picture("sync-none");
+    back();
+    CHECK(app.screen == DAY && app.rows[app.focus].type == SYNC_PAGE);
+    put("userdata/servers.ini", "# mine\n[sparkyfitness]\nurl = http://192.168.1.10:3004/\nkey=abc\n[WebDAV nas]\r\nurl=https://nas/x\r\nuser=me\npassword=p=w\n"
+                                "[wger]\n[nothing]\nurl=http://x\n[webhook]\nurl=ftp://x\n[homeassistant]\nurl=http://ha:8123\nkey=k\n");
+    servers_load(&app.servers, app.diary.folder);
+    const struct server *s = app.servers.at;
+    CHECK(app.servers.count == 5 && s[0].type == SPARKYFITNESS && !strcmp(s[0].url, "http://192.168.1.10:3004") && !strcmp(s[0].key, "abc"));
+    CHECK(s[1].type == WEBDAV && !strcmp(s[1].password, "p=w") && !s[1].status && s[2].status == SYNC_SETTINGS && s[3].status == SYNC_SETTINGS && !s[4].status);
+    app.servers.at[0].status = SYNC_DONE, app.servers.at[1].status = SYNC_OFFLINE, app.servers.at[4].status = SYNC_FAILED, app.servers.at[4].code = 500;
+    centre();
+    CHECK(app.rows[0].type == SYNC_NOW && app.row_count == 6);
+    picture("sync");
+    centre();
+    CHECK(app.sync_wanted);
+    app_syncing(&app, true);
+    CHECK(!app.sync_wanted);
+    centre();
+    CHECK(!app.sync_wanted);
+    app_syncing(&app, false);
+    back();
+    picture("day-sync");
+    app.servers.count = 0;
+}
+
 static void check_failures(void)
 {
     /* A log that cannot be read is not replaced. */
@@ -464,6 +496,7 @@ int main(int argc, char **argv)
     check_flow();
     check_packs(argv[2]);
     check_history();
+    check_sync_page();
     check_themes();
     check_failures();
     /* Read again as at the next start */

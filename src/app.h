@@ -4,13 +4,14 @@
 #include "diary.h"
 #include "draw.h"
 #include "packs.h"
+#include "sync.h"
 #include <time.h>
 
-enum screen { DAY, KIND, NAME, RESULTS, VALUE, HISTORY, MINE };
+enum screen { DAY, KIND, NAME, RESULTS, VALUE, HISTORY, MINE, SYNC };
 enum { SUGGESTIONS = 4, RESULT_LIMIT = 60, KEYS = 12, ROW_LIMIT = ENTRY_LIMIT + 16, DAY_LIMIT = 4000 };
 
 struct row {
-    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NEW_NAME, RESULT, NOTE } type;
+    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NEW_NAME, RESULT, SYNC_PAGE, SYNC_NOW, SERVER, NOTE } type;
     int index; /* of the part, entry, day or food */
     int y, h;
 };
@@ -54,6 +55,8 @@ struct app {
     int day_count;
     struct foods foods;
     struct diary diary;
+    struct servers servers;
+    bool sync_wanted, syncing; /* the main loop's part: it starts the one and says the other */
     struct pack packs[PACKS]; /* the generic foods, then the brands */
 };
 
@@ -61,6 +64,8 @@ struct app {
 void app_init(struct app *app, const char *folder, const struct tm *now);
 void app_config(struct app *app, const char *config, const char *card, int minute);
 void app_clock(struct app *app, const struct tm *now);
+/* It began, or has ended with app->servers as they are now. */
+void app_syncing(struct app *app, bool syncing);
 void app_input(struct app *app, const char *message, int64_t now);
 /* Moves what moves by itself. How long the picture then stays as it is, in ms; -1 for good. */
 int app_tick(struct app *app, int64_t now);
