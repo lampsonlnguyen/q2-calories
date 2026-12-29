@@ -1,6 +1,6 @@
 # Calories
 
-A simple calorie tracker for the Shanling Q2 running [Q2 Pod](https://github.com/DiamondBond/q2-pod). One page for the day, few keys to press, and it works offline. It can send the diary to your own servers too.
+A simple calorie tracker for the Shanling Q2 running [Q2 Pod](https://github.com/DiamondBond/q2-pod). One page for the day, few keys to press, and it works offline. It syncs with your own servers, and imports and exports files of other calorie apps.
 
 | | | |
 |---|---|---|
@@ -42,34 +42,66 @@ The app comes with [a short list of its own](defaults/foods.tsv): some 300 commo
 
 [DATA-SOURCES.txt](DATA-SOURCES.txt) has the credits in full. Contains data from Open Food Facts, available under the Open Database License. Portions and recipes differ, and people type in much of the brands' data: check a value that looks odd against the package.
 
-## Your own servers
+## Import and export
 
-The app can send what you log to these, one or several at once:
+**Import & Export**, at the end of the page, works with files in the `Calories` folder at the top of the card. Q2 Pod's File Browser app or Wi-Fi File Transfer can put them there from a phone.
 
-| Server | What it gets |
+**Import** takes a CSV file, or a ZIP file of some, as other apps export them. It goes by the names of the columns, so it is not tied to a list of apps:
+
+| From | What comes in |
 |---|---|
-| [SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness) | Every food and activity |
-| [Schautrack](https://github.com/schaurian/schautrack) | Every food; activities as entries below 0 |
-| [NutriTrace](https://github.com/TraceApps/nutritrace) | Activities only: its API takes no food that is not in its own list |
-| [wger](https://github.com/wger-project/wger) | Each day's totals, as two measurements: its food diary takes only its own ingredients |
-| [Home Assistant](https://www.home-assistant.io) | Today's totals, as three sensors |
-| InfluxDB 2, or anything that takes its writes | Each day's totals, for Grafana and the like |
-| [Intervals.icu](https://intervals.icu) (not your own) | Each day's intake |
-| WebDAV: Nextcloud, a NAS | A CSV file for each month |
-| Webhook: Node-RED, n8n, a script | Every change, as JSON |
+| MyFitnessPal (Premium's export) | Each meal's total, as that is all it exports, and exercise |
+| Cronometer | Foods and exercises, one file each |
+| Lose It! | Foods and exercise |
+| OpenNutriTracker (its CSV export) | Foods and activities |
+| SparkyFitness (its diary export) | Foods |
+| Waistline (its diary export), Fitbit | Each day's total |
+| Any table with a date and calories | What it has |
 
-On a computer, copy `defaults/servers.example.ini` in the app's folder to `userdata/servers.ini` and fill in yours: the file says where each server keeps its keys. The next time the app opens with Wi-Fi on, it sends all that is in the diary, and from then on what you add, change or delete. **Sync**, at the end of the page, shows how each one is doing.
+A page shows what the file would bring, and from which days, before anything is added. **Undo Import** takes it back until the app is closed. The same file twice, or a longer one later, adds only what is new. When nothing in the file tells whether 1/2 is January 2 or 1 February, the page asks.
 
-- It goes one way. The Q2 is the original: what you change on a server stays there, until you change the same entry here.
+**Export** writes two files:
+
+- `calories.csv`: everything, for a spreadsheet, for apps that import CSV, or as a backup that this app reads again.
+- `opennutritracker.zip`: for OpenNutriTracker (Android, iPhone), under Settings, Export / Import App Data, as CSV. It adds to what is there, and importing it again changes nothing.
+
+## Servers
+
+The app syncs with these, one or several at once:
+
+| Server | What it gets | What comes back |
+|---|---|---|
+| [SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness) | Every food and activity | Foods and activities |
+| [Schautrack](https://github.com/schaurian/schautrack) | Every food; activities as entries below 0 | All entries |
+| [NutriTrace](https://github.com/TraceApps/nutritrace) | Activities only: its API takes no food that is not in its own list | Foods |
+| [wger](https://github.com/wger-project/wger) | Each day's totals, as two measurements: its food diary takes only its own ingredients | |
+| [Home Assistant](https://www.home-assistant.io) | Today's totals, as three sensors | |
+| InfluxDB 2, or anything that takes its writes | Each day's totals, for Grafana and the like | |
+| [Intervals.icu](https://intervals.icu) (not your own) | Each day's intake | |
+| WebDAV: Nextcloud, a NAS | A CSV file for each month | |
+| Webhook: Node-RED, n8n, a script | Every change, as JSON | |
+
+**Other phone apps:** SparkyFitness's phone app can write what it has to Apple Health and Health Connect, and with that the Q2's diary reaches the apps that read food from there.
+
+On a computer, copy `defaults/servers.example.ini` in the app's folder to `userdata/servers.ini` and fill in yours: the file says where each server keeps its keys. The next time the app opens with Wi-Fi on, it sends all that is in the diary, and from then on what you add, change or delete. **Sync**, at the end of the page, shows how each one is doing. Open one there to choose:
+
+- **Send**, as it starts out.
+- **Send and Get** also brings what was logged there in the last 14 days, and what comes in from one server goes on to the others.
+- **Off**.
+
+What to know:
+
+- An entry belongs to where it was added. A change goes from there to the others, never back: a food that came from a server and is changed or deleted here stays as it was there.
+- Do not turn on Send and Get for two servers that already sync with each other: each food would come twice.
 - Keys are in plain text on the card, where other apps can read them. Make one just for the Q2.
 - Without a Wi-Fi link nothing is lost: it goes the next time.
-- Morning, Noon and Evening are breakfast, lunch and dinner there. The app does not ask how long an activity took: servers that want to know get an estimate, from 30 minutes at the usual calories.
+- Morning, Noon and Evening are breakfast, lunch and dinner there. Snacks come in by their time, or else at Noon. The app does not ask how long an activity took: servers that want to know get an estimate, from 30 minutes at the usual calories.
 - An activity that is deleted here stays in NutriTrace with 0 calories, since its API can't delete.
 - `userdata/sync.log` says what went wrong, without your keys.
 
 ## Files
 
-Everything is on the card, in the app's `userdata` folder: `foods.tsv`, and a log for each month (`log-2026-12.tsv`), both plain text. It leaves the card only for the servers you set up. Updates leave them alone; removing the app deletes them.
+Everything is on the card, in the app's `userdata` folder: `foods.tsv`, and a log for each month (`log-2026-12.tsv`), both plain text. It leaves the card only for the servers you set up. What you export is in the card's `Calories` folder. Updates leave them alone; removing the app deletes them.
 
 ## Install
 
@@ -86,7 +118,7 @@ make                                      # dist/q2-calories.zip (needs clang, l
 
 The first `make` downloads about 2 GB of food data, which `tools/fooddata.py` turns into some 66 MB. `build/query defaults 22626` (after `make build/query`) shows what it answers to typed keys.
 
-To release, set `VERSION` and push the tag, such as `v0.2.0`.
+To release, set `VERSION` and push the tag, such as `v0.4.0`.
 
 ## Credits
 

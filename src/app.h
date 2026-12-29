@@ -5,13 +5,15 @@
 #include "draw.h"
 #include "packs.h"
 #include "sync.h"
+#include "transfer.h"
 #include <time.h>
 
-enum screen { DAY, KIND, NAME, RESULTS, VALUE, HISTORY, MINE, SYNC };
+enum screen { DAY, KIND, NAME, RESULTS, VALUE, HISTORY, MINE, SYNC, MODES, TRANSFER, IMPORT };
 enum { SUGGESTIONS = 4, RESULT_LIMIT = 60, KEYS = 12, ROW_LIMIT = ENTRY_LIMIT + 16, DAY_LIMIT = 4000 };
 
 struct row {
-    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NEW_NAME, RESULT, SYNC_PAGE, SYNC_NOW, SERVER, NOTE } type;
+    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NEW_NAME, RESULT, SYNC_PAGE, SYNC_NOW, SERVER, MODE,
+           TRANSFER_PAGE, EXPORT, UNDO, HEADING, IMPORT_FILE, DATES, IMPORT_ADD, NOTE } type;
     int index; /* of the part, entry, day or food */
     int y, h;
 };
@@ -57,6 +59,17 @@ struct app {
     struct diary diary;
     struct servers servers;
     bool sync_wanted, syncing; /* the main loop's part: it starts the one and says the other */
+    int server;                /* whose page is open */
+
+    /* Import and export. What takes long waits in work until the page says so: then the main loop calls app_work(). */
+    enum { NO_WORK, READ_FILE, ADD_FILE, TAKE_BACK, WRITE_FILES } work;
+    char exchange[448]; /* the folder */
+    struct import_file files[FILE_LIMIT_SHOWN];
+    int file_count, file;
+    struct import import;
+    int day_first; /* as import_read() has it */
+    bool undo;     /* import holds what would take the last one back */
+    char said[64], lines[4][64];
     struct pack packs[PACKS]; /* the generic foods, then the brands */
 };
 
@@ -66,6 +79,9 @@ void app_config(struct app *app, const char *config, const char *card, int minut
 void app_clock(struct app *app, const struct tm *now);
 /* It began, or has ended with app->servers as they are now. */
 void app_syncing(struct app *app, bool syncing);
+/* What a server had. False: not now, ask again after the next message. */
+bool app_got(struct app *app, const struct change *changes, int count);
+void app_work(struct app *app);
 void app_input(struct app *app, const char *message, int64_t now);
 /* Moves what moves by itself. How long the picture then stays as it is, in ms; -1 for good. */
 int app_tick(struct app *app, int64_t now);

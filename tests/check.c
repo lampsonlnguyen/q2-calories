@@ -226,7 +226,7 @@ static void check_flow(void)
     CHECK(app.screen == DAY && app.diary.count == 2);
     has("userdata/foods.tsv", "in\tLams Stew\t420\nin\tApple\t100\n");
 
-    app.focus = app.row_count - 3; /* evening */
+    app.focus = app.row_count - 4; /* evening */
     centre(), wheel(1), centre();
     CHECK(app.out);
     picture("name-outtake");
@@ -260,7 +260,7 @@ static void check_flow(void)
     tap(110, 265);
     CHECK(app.diary.count == 1 && app.screen == DAY);
 
-    app.focus = app.row_count - 2;
+    app.focus = app.row_count - 3;
     centre();
     CHECK(app.screen == MINE && app.foods.mine_count == 3);
     picture("my-foods");
@@ -374,7 +374,7 @@ static void check_history(void)
 static void check_sync_page(void)
 {
     while (app.screen != DAY) back();
-    app.focus = app.row_count - 1;
+    app.focus = app.row_count - 2;
     centre();
     CHECK(app.screen == SYNC && app.rows[0].type == NOTE);
     centre();
@@ -398,9 +398,81 @@ static void check_sync_page(void)
     centre();
     CHECK(!app.sync_wanted);
     app_syncing(&app, false);
+    app.sync_wanted = false;
+    app.focus = 1;
+    centre();
+    CHECK(app.screen == MODES && app.row_count == 3 && app.focus == MODE_SEND);
+    wheel(1), centre();
+    CHECK(app.servers.at[0].mode == MODE_BOTH && app.sync_wanted);
+    picture("modes");
     back();
+    CHECK(app.screen == SYNC && app.focus == 1);
+    wheel(1), centre();
+    CHECK(app.screen == MODES && app.row_count == 2); /* WebDAV gives nothing back */
+    wheel(1), centre(), back(), back();
+    has("userdata/sync-modes.tsv", "sparkyfitness\tboth\nWebDAV nas\toff\n");
+    servers_load(&app.servers, app.diary.folder);
+    CHECK(app.servers.at[0].mode == MODE_BOTH && app.servers.at[1].mode == MODE_OFF);
     picture("day-sync");
+
+    /* What a server had comes in on a list, not while an entry is being made. */
+    struct change got[2] = {{.what = ENTRY_NEW, .entry = {.day = 20261229, .part = 1, .cal = 77, .name = "Plum", .id = "2000000000000001"}},
+                            {.what = ENTRY_NEW, .entry = {.day = 20260704, .part = 2, .cal = 88, .name = "Corn", .id = "2000000000000002"}}};
+    int count = app.diary.count;
+    open_name(false);
+    CHECK(!app_got(&app, got, 2));
+    back(), back();
+    CHECK(app_got(&app, got, 2) && app.diary.count == count + 1);
+    has("userdata/log-2026-07.tsv", "\t88\tCorn\t2000000000000002\n");
+    CHECK(app_got(&app, got, 2) && app.diary.count == count + 1);
+    got[0].what = got[1].what = ENTRY_GONE;
+    got[0].was = entry_hash(&got[0].entry), got[1].was = 1; /* the second was changed here */
+    CHECK(app_got(&app, got, 2) && app.diary.count == count);
+    has("userdata/log-2026-07.tsv", "Corn");
     app.servers.count = 0;
+}
+
+static void check_transfer_page(void)
+{
+    while (app.screen != DAY) back();
+    app.focus = app.row_count - 1;
+    centre();
+    CHECK(app.screen == TRANSFER && !app.file_count);
+    picture("transfer-none");
+    centre();
+    CHECK(app.work);
+    picture(NULL);
+    centre(); /* waits */
+    app_work(&app);
+    CHECK(app.screen == TRANSFER && !app.work && app.file_count == 1 && strstr(app.said, "entries in"));
+    put("exchange/loseit.csv", "Date,Name,Type,Calories\n02/01/2026,Apple,Breakfast,95\n02/01/2026,Pho,Lunch,450\n03/01/2026,Run,Exercise,-300\nx,Bad,Lunch,5\n");
+    put("exchange/notes.txt", "hello\n");
+    back(), centre();
+    CHECK(app.file_count == 3);
+    picture("transfer");
+    app.focus = 3, centre(), app_work(&app);
+    CHECK(app.screen == IMPORT && app.import.count == 3 && app.rows[app.focus].type == DATES && app.import.first == 20260201);
+    picture("import");
+    centre(), app_work(&app);
+    CHECK(app.import.first == 20260102 && app.import.day_first);
+    wheel(1), centre(), app_work(&app);
+    CHECK(app.screen == TRANSFER && app.undo && !strcmp(app.said, "3 entries added"));
+    has("userdata/log-2026-01.tsv", "2026-01-02\tnoon\tin\t450\tPho\t1");
+    picture("transfer-undo");
+    app.focus = 1;
+    CHECK(app.rows[1].type == UNDO);
+    centre(), app_work(&app);
+    CHECK(!app.undo && !strcmp(app.said, "3 entries taken back"));
+    char *log = contents("userdata/log-2026-01.tsv");
+    CHECK(!*log);
+    free(log);
+    app.focus = app.row_count - 1, centre(), app_work(&app);
+    CHECK(app.screen == IMPORT && !app.import.count);
+    picture("import-none");
+    centre(), back();
+    CHECK(app.screen == TRANSFER);
+    back();
+    CHECK(app.screen == DAY && app.rows[app.focus].type == TRANSFER_PAGE);
 }
 
 static void check_failures(void)
@@ -497,6 +569,7 @@ int main(int argc, char **argv)
     check_packs(argv[2]);
     check_history();
     check_sync_page();
+    check_transfer_page();
     check_themes();
     check_failures();
     /* Read again as at the next start */

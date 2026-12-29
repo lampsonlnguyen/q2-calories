@@ -144,9 +144,11 @@ int main(void)
     localtime_r(&date, &now);
     mkdir(q2_app_path("userdata"), 0755);
     app_init(&app, q2_app_dir(), &now);
+    snprintf(app.exchange, sizeof app.exchange, Q2_CARD_ROOT "/Calories");
     static char built_in[512];
     snprintf(built_in, sizeof built_in, "%s", q2_app_path("defaults/foods.tsv"));
-    int minute = -1, result = 0;
+    const struct change *got = NULL;
+    int minute = -1, result = 0, got_count = 0;
     while (!stopping && !app.quit) {
         date = time(NULL);
         localtime_r(&date, &now);
@@ -155,15 +157,23 @@ int main(void)
             configure(&app, minute); /* Light Mode can follow the clock */
             app_clock(&app, &now);
         }
-        if (app.syncing && !sync_poll(&app.servers))
+        if (app.syncing && !sync_poll(&app.servers)) {
             app_syncing(&app, false);
-        if (app.sync_wanted && !app.syncing) {
+            got_count = sync_changes(&got);
+        }
+        if (got_count && app_got(&app, got, got_count))
+            got_count = 0;
+        if (app.sync_wanted && !app.syncing && !got_count) {
             if (sync_start(&app.servers, app.diary.folder, built_in, app.today))
                 app_syncing(&app, true);
             app.sync_wanted = false;
         }
         int wait = app_tick(&app, monotonic_ms());
         show(&app);
+        if (app.work) {
+            app_work(&app);
+            continue;
+        }
         if (wait < 0)
             wait = (60 - now.tm_sec % 60) * 1000;
         if (app.syncing && wait > 250)

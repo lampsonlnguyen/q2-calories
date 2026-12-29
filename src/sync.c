@@ -29,6 +29,39 @@ static const struct { const char *id, *title, *url; } kinds[SERVER_TYPES] = {
     [WEBDAV] = {"webdav", "WebDAV", ""},
 };
 const char *server_title(enum server_type type) { return kinds[type].title; }
+bool server_gives(enum server_type type) { return type == SPARKYFITNESS || type == SCHAUTRACK || type == NUTRITRACE; }
+
+static const char *const modes[] = {"send", "both", "off"};
+static void load_modes(struct servers *s, const char *folder)
+{
+    char path[512];
+    bool ok;
+    snprintf(path, sizeof path, "%.440s/sync-modes.tsv", folder);
+    char *text = read_file(path, &ok), *rest = text;
+    for (char *line; (line = next_line(&rest));) {
+        char *mode = strchr(line, '\t');
+        if (!mode)
+            continue;
+        *mode++ = '\0';
+        for (int i = 0; i < s->count; ++i)
+            for (int m = 0; m < 3; ++m)
+                if (!strcasecmp(s->at[i].name, line) && !strcmp(mode, modes[m]) && (m != MODE_BOTH || server_gives(s->at[i].type)))
+                    s->at[i].mode = (enum sync_mode)m;
+    }
+    free(text);
+}
+
+bool servers_save_modes(const struct servers *s, const char *folder)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%.440s/sync-modes.tsv", folder);
+    FILE *file = save_begin(path);
+    if (!file)
+        return false;
+    for (int i = 0; i < s->count; ++i)
+        fprintf(file, "%s\t%s\n", s->at[i].name, modes[s->at[i].mode]);
+    return save_end(file, path);
+}
 
 static char *trimmed(char *text)
 {
@@ -99,6 +132,7 @@ void servers_load(struct servers *s, const char *folder)
             }
     }
     free(text);
+    load_modes(s, folder);
     for (int i = 0; i < s->count; ++i) {
         server = &s->at[i];
         size_t n = strlen(server->url);
@@ -335,11 +369,22 @@ static const char *date(int day, char out[16])
 
 /* ---- Servers that take entries ---- */
 
-static uint32_t entry_hash(const struct entry *e)
+/* An entry that came from a server has an id made of that server's name and its id there: "2", five digits, ten digits. The
+ * address is not in it, so that the server can move. */
+static void got_id(const struct run *r, const char *remote, char id[ID_SIZE])
 {
-    uint32_t hash = hash_number(HASH, e->day);
-    hash = hash_number(hash, e->part * 2 + e->out);
-    return hash_text(hash_number(hash, e->cal), e->name);
+    char name[40];
+    size_t n = 0;
+    for (const char *c = r->server->name; *c && n < sizeof name - 1; ++c)
+        name[n++] = (char)tolower((unsigned char)*c);
+    name[n] = '\0';
+    snprintf(id, ID_SIZE, "2%05x%010llx", (unsigned)(hash_long(name) >> 44), (unsigned long long)(hash_long(remote) >> 24));
+}
+static bool is_theirs(const struct run *r, const char *id)
+{
+    char own[ID_SIZE];
+    got_id(r, "", own);
+    return !strncmp(id, own, 6);
 }
 
 /* The app does not ask how long an activity took: its list has 30 minutes, and more calories are taken for more time. */
@@ -384,7 +429,7 @@ static void sparky_workouts(struct run *r, int day)
     ADD("[");
     for (int i = 0; i < r->diary->count; ++i) {
         const struct entry *e = &r->diary->entries[i];
-        if (e->day != day || !e->out)
+        if (e->day != day || !e->out || is_theirs(r, e->id))
             continue;
         ADD("%s{\"type\":\"Workout\",\"source\":\"" SOURCE "\",\"source_id\":\"q2-%s\",\"date\":\"%s\",\"duration\":%d,\"caloriesBurned\":%d,",
             count++ ? "," : "", e->id, date(day, text), seconds(r, e), e->cal);
@@ -396,7 +441,7 @@ static void sparky_workouts(struct run *r, int day)
         return;
     for (int i = 0; i < r->diary->count && !r->stop; ++i) {
         const struct entry *e = &r->diary->entries[i];
-        if (e->day != day || !e->out)
+        if (e->day != day || !e->out || is_theirs(r, e->id))
             continue;
         char remote[REMOTE_SIZE] = "", id[REMOTE_SIZE];
         for (int j = 0; j < count; ++j) {
@@ -489,7 +534,7 @@ static void send_entries(struct run *r)
         struct record *had = find(r, e->id);
         if (had)
             had->seen = true;
-        if (had && had->hash == entry_hash(e))
+        if ((had && had->hash == entry_hash(e)) || is_theirs(r, e->id))
             continue;
         switch (r->server->type) {
         case SPARKYFITNESS:
@@ -516,7 +561,7 @@ static void send_entries(struct run *r)
             sparky_workouts(r, d->month * 100 + day);
     for (int i = 0; i < r->count && !r->stop;) {
         struct record *record = &r->records[i];
-        if (record->seen || record->day / 100 != d->month) { /* a month's own has no day */
+        if (record->seen || record->day / 100 != d->month || is_theirs(r, record->key)) { /* a month's own has no day */
             ++i;
             continue;
         }
@@ -732,11 +777,254 @@ static void send_months(struct run *r)
     }
 }
 
+/* ---- What was logged there ---- */
+
+enum { GET_DAYS = 14, CHANGE_LIMIT = 2000 };
+static struct change *got;
+static int got_count;
+
+static void change(struct run *r, int what, const struct entry *e, uint32_t was)
+{
+    if (!got)
+        got = malloc(CHANGE_LIMIT * sizeof *got);
+    if (got && got_count < CHANGE_LIMIT)
+        got[got_count++] = (struct change){.what = what, .entry = *e, .was = was};
+    else
+        r->incomplete = true;
+}
+
+static struct entry *here(struct run *r, int day, const char *id)
+{
+    diary_open(r->diary, day);
+    if (r->diary->locked) {
+        r->incomplete = r->stop = true;
+        snprintf(r->error, sizeof r->error, "the log of %d could not be read", day / 100);
+        return NULL;
+    }
+    return diary_find(r->diary, id);
+}
+
+/* One that is there: nothing is written yet, only what differs from the diary is put on the list. */
+static void take(struct run *r, const char *remote, struct entry *e)
+{
+    uint32_t hash = entry_hash(e);
+    if (!*e->name || e->cal < 0 || e->cal > CAL_LIMIT)
+        return;
+    for (int i = 0; i < r->count; ++i) { /* it came from here */
+        const struct record *ours = &r->records[i];
+        if (!is_theirs(r, ours->key) && (*ours->remote ? !strcmp(ours->remote, remote) : ours->hash == hash))
+            return;
+    }
+    got_id(r, remote, e->id);
+    struct record *had = find(r, e->id);
+    if (had)
+        had->seen = true;
+    if (had && had->hash == hash)
+        return;
+    int day = had ? had->day : e->day;
+    uint32_t was = had ? had->hash : 0;
+    const struct entry *there = here(r, e->day, e->id);
+    if (!there && day != e->day)
+        there = here(r, day, e->id);
+    if (r->stop)
+        return;
+    if (there && entry_hash(there) == hash) {
+        note(r, e->id, hash, e->day, "<");
+    } else if (!had && !there) {
+        change(r, ENTRY_NEW, e, 0);
+    } else if (!there || entry_hash(there) != was) {
+        note(r, e->id, hash, e->day, "<"); /* deleted or changed here: that stays */
+    } else if (there->day == e->day) {
+        change(r, ENTRY_SET, e, was);
+    } else {
+        change(r, ENTRY_GONE, there, was);
+        change(r, ENTRY_NEW, e, 0);
+    }
+}
+
+static int rounded(double n) { return n < -CAL_LIMIT || n > CAL_LIMIT ? -1 : (int)(n < 0 ? n - 0.5 : n + 0.5); }
+static int hour_of(const char *time)
+{
+    int hour;
+    return sscanf(time, "%2d:", &hour) == 1 && hour >= 0 && hour < 24 ? hour : -1;
+}
+static int day_of(const char *text)
+{
+    int y, m, d;
+    return sscanf(text, "%4d-%2d-%2d", &y, &m, &d) == 3 && y > 1969 && m > 0 && m < 13 && d > 0 && d < 32 ? (y * 100 + m) * 100 + d : 0;
+}
+
+static bool get(struct run *r, const char *path)
+{
+    if (!good(ask(r, "GET", path, NULL, NULL)))
+        return false;
+    if (json_whole(r->reply))
+        return true;
+    r->incomplete = true;
+    snprintf(r->error, sizeof r->error, "the answer to %.80s is too long or not JSON", path);
+    return false;
+}
+
+static void set_name(struct entry *e, const char *value, const char *or_else)
+{
+    char text[200] = "";
+    json_string(value, text, sizeof text);
+    entry_name(e->name, text);
+    if (!*e->name)
+        strcpy(e->name, or_else);
+}
+
+static bool get_sparky(struct run *r, int day)
+{
+    char path[120], text[16], id[REMOTE_SIZE], meal[60], time[20];
+    date(day, text);
+    snprintf(path, sizeof path, "/api/food-entries/range/%s/%s", text, text);
+    if (!get(r, path))
+        return false;
+    for (const char *item = json_item(r->reply, 0); item && !r->stop; item = json_next(item)) {
+        struct entry e = {.day = day, .cal = rounded(json_number(json_member(item, "calories"), -1))};
+        *meal = *time = '\0';
+        json_string(json_member(item, "meal_type"), meal, sizeof meal);
+        json_string(json_member(item, "entry_time"), time, sizeof time);
+        e.part = meal_part(meal, hour_of(time));
+        e.part = e.part < 0 ? 1 : e.part;
+        set_name(&e, json_member(item, "food_name"), "Food");
+        if (json_text(json_member(item, "id"), id, sizeof id))
+            take(r, id, &e);
+    }
+    snprintf(path, sizeof path, "/api/v2/exercise-entries/by-date?selectedDate=%s", text);
+    if (r->stop || !get(r, path))
+        return false;
+    for (const char *item = json_item(r->reply, 0); item && !r->stop; item = json_next(item)) {
+        double cal = json_number(json_member(item, "calories_burned"), 0);
+        for (const char *one = json_item(json_member(item, "exercises"), 0); one; one = json_next(one))
+            cal += json_number(json_member(one, "calories_burned"), 0);
+        struct entry e = {.day = day, .part = 1, .out = true, .cal = rounded(cal)};
+        set_name(&e, json_member(item, "name"), "Exercise");
+        strcpy(id, "out:");
+        if (e.cal > 0 && json_text(json_member(item, "id"), id + 4, sizeof id - 4))
+            take(r, id, &e);
+    }
+    return !r->stop;
+}
+
+static bool get_schautrack(struct run *r, int from)
+{
+    char path[300], first[16], last[16], cursor[200] = "", id[REMOTE_SIZE], text[40], escape[600];
+    do {
+        date(from, first), date(r->today, last);
+        escaped(escape, sizeof escape, cursor);
+        if (snprintf(path, sizeof path, "/api/v1/entries?from=%s&to=%s&limit=200%s%s", first, last, *cursor ? "&cursor=" : "", escape) >= (int)sizeof path || !get(r, path))
+            return false;
+        const char *list = json_member(r->reply, "data");
+        if (!list) {
+            r->incomplete = true;
+            snprintf(r->error, sizeof r->error, "Schautrack's answer has no list of entries");
+            return false;
+        }
+        for (const char *item = json_item(list, 0); item && !r->stop; item = json_next(item)) {
+            int cal = rounded(json_number(json_member(item, "calories"), 0));
+            struct entry e = {.out = cal < 0, .cal = abs(cal)};
+            *text = '\0';
+            json_string(json_member(item, "date"), text, sizeof text);
+            e.day = day_of(text);
+            *text = '\0';
+            json_string(json_member(item, "local_time"), text, sizeof text);
+            e.part = meal_part("", hour_of(text));
+            e.part = e.part < 0 ? 1 : e.part;
+            set_name(&e, json_member(item, "name"), e.out ? "Exercise" : "Food");
+            if (e.day && json_text(json_member(item, "id"), id, sizeof id))
+                take(r, id, &e);
+        }
+        if (!json_string(json_member(r->reply, "next_cursor"), cursor, sizeof cursor))
+            *cursor = '\0';
+    } while (*cursor && !r->stop);
+    return !r->stop;
+}
+
+/* Its foods have no id: the time they were added stands for one. */
+static bool get_nutritrace(struct run *r, int day)
+{
+    char path[80], text[16], id[REMOTE_SIZE], added[32];
+    snprintf(path, sizeof path, "/api/v1/diary/%s", date(day, text));
+    if (!get(r, path))
+        return false;
+    for (const char *item = json_item(json_member(r->reply, "items"), 0); item && !r->stop; item = json_next(item)) {
+        double times = json_number(json_member(item, "quantity"), 1), cal = json_number(json_member(json_member(item, "nutrition"), "calories"), -1);
+        if (cal < 0)
+            cal = json_number(json_member(item, "calories"), 0);
+        if (json_item(json_member(item, "_splitItems"), 0)) {
+            cal = 0;
+            for (const char *one = json_item(json_member(item, "_splitItems"), 0); one; one = json_next(one)) {
+                double each = json_number(json_member(one, "quantity"), 1);
+                cal += json_number(json_member(json_member(one, "nutrition"), "calories"), 0) * (each != 0 ? each : 1);
+            }
+            times = 1;
+        }
+        int meal = (int)json_number(json_member(item, "meal"), 1);
+        struct entry e = {.day = day, .part = meal >= 0 && meal < PARTS ? meal : 1, .cal = rounded(cal * (times != 0 ? times : 1))};
+        set_name(&e, json_member(item, "name"), "Food");
+        *added = '\0';
+        json_string(json_member(item, "addedAt"), added, sizeof added);
+        snprintf(id, sizeof id, "%s %s %.40s", text, added, e.name);
+        take(r, id, &e);
+    }
+    return !r->stop;
+}
+
+static void get_entries(struct run *r)
+{
+    struct tm first = {.tm_year = r->today / 10000 - 1900, .tm_mon = r->today / 100 % 100 - 1, .tm_mday = r->today % 100 - GET_DAYS + 1, .tm_hour = 12};
+    time_t at = timegm(&first);
+    int days[GET_DAYS];
+    bool all[GET_DAYS];
+    for (int i = 0; i < GET_DAYS; ++i, at += 86400) {
+        struct tm day;
+        gmtime_r(&at, &day);
+        days[i] = ((day.tm_year + 1900) * 100 + day.tm_mon + 1) * 100 + day.tm_mday;
+        all[i] = false;
+    }
+    for (int i = 0; i < r->count; ++i)
+        r->records[i].seen = false;
+    if (r->server->type == SCHAUTRACK) {
+        bool ok = get_schautrack(r, days[0]);
+        for (int i = 0; i < GET_DAYS; ++i)
+            all[i] = ok;
+    } else
+        for (int i = GET_DAYS - 1; i >= 0 && !r->stop; --i) /* today first */
+            all[i] = r->server->type == SPARKYFITNESS ? get_sparky(r, days[i]) : get_nutritrace(r, days[i]);
+    /* Deleted there */
+    for (int i = 0; i < r->count && !r->stop;) {
+        struct record *record = &r->records[i];
+        bool asked = false;
+        for (int d = 0; d < GET_DAYS; ++d)
+            asked = asked || (all[d] && days[d] == record->day);
+        if (record->seen || !asked || !is_theirs(r, record->key)) {
+            ++i;
+            continue;
+        }
+        const struct entry *there = here(r, record->day, record->key);
+        if (r->stop)
+            break;
+        if (!there)
+            note_gone(r, record);
+        else {
+            if (entry_hash(there) == record->hash)
+                change(r, ENTRY_GONE, there, record->hash);
+            ++i;
+        }
+    }
+}
+
 static void sync_server(struct server *s, const char *folder, const struct foods *foods, int today, FILE *log)
 {
     struct run r = {.server = s, .folder = folder, .foods = foods, .today = today};
     if (s->status == SYNC_SETTINGS)
         return;
+    if (s->mode == MODE_OFF) {
+        s->status = SYNC_NEVER;
+        return;
+    }
     s->status = SYNC_BUSY;
     s->code = 0;
     r.diary = calloc(1, sizeof *r.diary);
@@ -751,8 +1039,12 @@ static void sync_server(struct server *s, const char *folder, const struct foods
             home_assistant(&r);
         else if (!journal_open(&r))
             s->status = SYNC_CARD;
-        else
+        else {
             send_months(&r);
+            /* Only after what is new here is known there: it would come back as theirs. */
+            if (s->mode == MODE_BOTH && !r.stop)
+                get_entries(&r);
+        }
     }
     if (s->status == SYNC_BUSY)
         s->status = __atomic_load_n(&cancelled, __ATOMIC_ACQUIRE) ? SYNC_NEVER : r.incomplete ? SYNC_FAILED : SYNC_DONE;
@@ -811,6 +1103,7 @@ bool sync_start(const struct servers *s, const char *folder, const char *built_i
     snprintf(job.built_in, sizeof job.built_in, "%s", built_in);
     job.today = today;
     finished = cancelled = 0;
+    got_count = 0;
     active = !pthread_create(&thread, NULL, work, NULL);
     if (!active)
         curl_global_cleanup();
@@ -831,8 +1124,17 @@ bool sync_poll(struct servers *s)
     if (!__atomic_load_n(&finished, __ATOMIC_ACQUIRE))
         return true;
     join();
-    *s = job.servers;
+    for (int i = 0; i < s->count && i < job.servers.count; ++i) { /* the mode can have been changed meanwhile */
+        s->at[i].status = job.servers.at[i].status;
+        s->at[i].code = job.servers.at[i].code;
+    }
     return false;
+}
+
+int sync_changes(const struct change **changes)
+{
+    *changes = got;
+    return active ? 0 : got_count;
 }
 
 void sync_stop(void)

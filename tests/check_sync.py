@@ -21,6 +21,7 @@ class Servers:
 
 
 S = Servers()
+S.diary = {}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -57,6 +58,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             gone = [k for k, v in table.items() if v["id"] == path.rsplit("/", 1)[1]]
             for k in gone: del table[k]
             return self.answer(200 if gone else 404, {})
+        if self.command == "GET":
+            if path.startswith("/api/food-entries/range/"):
+                first, last = path.split("/")[-2:]
+                return self.answer(200, [{"id": v["id"], "food_name": v["food_name"], "meal_type": v["meal_type"], "entry_date": v["date"], "entry_time": v.get("entry_time"),
+                                          "calories": v["calories"], "custom_nutrients": {"x": [1, "]"]}} for v in S.sparky.values() if first <= v["date"] <= last])
+            assert path == "/api/v2/exercise-entries/by-date"
+            return self.answer(200, [{"type": "preset", "id": v["id"], "name": v["activityType"], "exercises": [{"id": "in", "calories_burned": n} for n in v["exercises"]]} if "exercises" in v else
+                                     {"type": "individual", "id": v["id"], "name": v["activityType"], "calories_burned": v["caloriesBurned"]} for v in S.out.values() if [v["date"]] == query["selectedDate"]])
         assert path == "/api/health-data"
         entries, processed = json.loads(body), []
         workouts = [e for e in entries if e["type"] == "Workout"]
@@ -74,6 +83,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def schau(self, path, query, body):
         if not self.key("Bearer stk"): return self.answer(401)
+        if self.command == "GET":  # two a page
+            assert query["limit"] == ["200"]
+            rows = sorted((e for e in S.schau.values() if query["from"][0] <= e["date"] <= query["to"][0]), key=lambda e: -e["id"])
+            at = int(query.get("cursor", ["c/0"])[0].split("/")[1])
+            return self.answer(200, {"data": [{"local_time": "12:15", "macros": {}, **e} for e in rows[at:at + 2]], "has_more": len(rows) > at + 2, "next_cursor": f"c/{at + 2}" if len(rows) > at + 2 else None})
         if self.command == "POST":
             data, once = json.loads(body), self.headers["Idempotency-Key"]
             if once in S.once:
@@ -93,7 +107,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.answer(200, S.schau[entry])
 
     def nutri(self, path, query, body):
-        assert path == "/api/v1/activity" and self.key("Bearer nt")
+        assert self.key("Bearer nt")
+        if self.command == "GET":
+            day = path.rsplit("/", 1)[1]
+            return self.answer(200, {"date": day, "items": S.diary.get(day, []), "count": 0})
+        assert path == "/api/v1/activity"
         data = json.loads(body)
         S.nutri[data["external_id"]] = data
         self.answer(201, {"ok": True, "activity_id": 1})
@@ -232,6 +250,80 @@ try:
     fail.clear()
     sync()
     assert len(S.schau) == 3
+
+    # What is logged there comes here, once; an entry of ours does not come back
+    def diary():
+        lines = [l.split("\t") for f in sorted(folder.glob("log-*.tsv")) for l in f.read_text().splitlines()]
+        return sorted((d, part, way, int(cal), name) for d, part, way, cal, name, *_ in lines)
+
+    def settle(**more):  # as the app does: again after changes, until there are none
+        sync(**more), sync(**more)
+        before = diary()
+        n = sync(**more)
+        assert diary() == before and not any(m != "GET" for m, _, _, _ in requests), requests
+        return before
+
+    settings(["sparkyfitness", "schautrack", "nutritrace", "webhook"])
+    for f in folder.glob("sync-*"): f.unlink()
+    for f in folder.glob("log-*"): f.unlink()
+    for table in S.sparky, S.out, S.schau, S.once, S.nutri, S.hooks: table.clear()
+    log("2026-12", A, C)
+    sync()
+    (folder / "sync-modes.tsv").write_text("sparkyfitness\tboth\nschautrack\tboth\nnutritrace\tboth\nwebhook\tsend\n")
+    ours = [x[:5] for x in (A, C)]
+    assert settle() == sorted(ours)
+    S.sparky["x"] = {"id": "f-1", "date": D, "meal_type": "dinner", "calories": 512.4, "food_name": 'Bún "chả"\n' + "\u1edf" * 40}
+    S.sparky["old"] = {"id": "f-0", "date": "2026-12-15", "meal_type": "dinner", "calories": 1, "food_name": "Before"}
+    S.sparky["y"] = {"id": "f-2", "date": "2026-12-16", "meal_type": "snacks", "entry_time": "08:10", "calories": 90, "food_name": "Kiwi 🥝"}
+    S.out["z"] = {"id": "e-1", "date": D, "activityType": "Push day", "exercises": [100, 50.6]}
+    S.schau[900] = {"id": 900, "date": D, "calories": 250, "name": None}
+    S.schau[901] = {"id": 901, "date": D, "calories": -80, "name": "Swim"}
+    S.diary[D] = [{"name": "Rice", "meal": 0, "quantity": 2, "nutrition": {"calories": 130}, "addedAt": "2026-12-29T01:00:00.000Z"}]
+    got = settle()
+    theirs = [(D, "evening", "in", 512, 'Bún "chả" ' + "\u1edf" * 14), ("2026-12-16", "morning", "in", 90, "Kiwi 🥝"), (D, "noon", "out", 151, "Push day"),
+              (D, "noon", "in", 250, "Food"), (D, "noon", "out", 80, "Swim"), (D, "morning", "in", 260, "Rice")]
+    assert got == sorted(ours + theirs), got
+    # Each goes on to the others, and is not changed where it came from
+    assert S.sparky["x"]["calories"] == 512.4 and S.schau[900]["name"] is None and len(S.schau) == 2 + 6 and len(S.sparky) == 1 + 3 + 2 and len(S.hooks) == 2 + 6, (len(S.schau), len(S.sparky), len(S.hooks))
+    assert [e["activityType"] for e in S.out.values() if e["id"] != "e-1"].count("Push day") == 0
+
+    # Changed there, moved to another day there, deleted there
+    S.sparky["x"]["calories"] = 600
+    S.sparky["y"]["date"] = "2026-12-20"
+    del S.schau[901]
+    got = settle()
+    assert (D, "evening", "in", 600, theirs[0][4]) in got and ("2026-12-20", "morning", "in", 90, "Kiwi 🥝") in got and not any("Swim" in e for e in got) and len(got) == 7, got
+    assert not any(e.get("activityType") == "Swim" for e in S.out.values())
+    # Changed and deleted here: that stays here, whatever becomes of it there
+    path = folder / "log-2026-12.tsv"
+    text = path.read_text().replace("\t600\t", "\t601\t")
+    path.write_text("".join(l for l in text.splitlines(True) if "Rice" not in l))
+    got = settle()
+    assert (D, "evening", "in", 601, theirs[0][4]) in got and not any("Rice" in e for e in got) and S.sparky["x"]["calories"] == 600
+    S.diary[D][0]["quantity"] = 3
+    S.sparky["x"]["calories"] = 700
+    assert settle() == got
+    # An answer that fails or is cut deletes nothing
+    fail["sparky/api/food-entries/range"] = 500
+    sync({"sparkyfitness": FAILED})
+    fail.clear()
+    assert diary() == got
+    S.sparky["big"] = {"id": "f-9", "date": D, "meal_type": "lunch", "calories": 5, "food_name": "x" * 300000}
+    sync({"sparkyfitness": FAILED}), sync({"sparkyfitness": FAILED})
+    assert diary() == got
+    del S.sparky["big"]
+    # The server moves to another address: the same entries stay the same
+    journal = folder / "sync-sparkyfitness.tsv"
+    journal.write_text(journal.read_text().replace("server\t", "server\t1"))
+    count = len(S.sparky)
+    assert settle() == got and len(S.sparky) == count, (diary(), got)
+    # Off
+    (folder / "sync-modes.tsv").write_text("".join(f"{k}\toff\n" for k in KINDS))
+    assert sync(0) == 0
+    (folder / "sync-modes.tsv").unlink()
+    for f in folder.glob("log-*"): f.unlink()
+    log("2026-12", A, B, C)
+    log("2026-11", OLD, OLD)
 
     # Another address starts over; a log that is damaged deletes nothing; no server at all
     settings(["schautrack"])
