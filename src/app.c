@@ -726,7 +726,7 @@ static void turn(struct app *app, int steps, int64_t now)
         return;
     app->speed = 0;
     if (app->screen == VALUE)
-        turn_value(app, steps, now);
+        turn_value(app, app->out ? -steps : steps, now); /* what is burned grows to the left of 0: anticlockwise */
     else if (is_list(app)) {
         int way = steps < 0 ? -1 : 1;
         for (; steps; steps -= way) {
@@ -748,7 +748,7 @@ static void turn(struct app *app, int steps, int64_t now)
 
 static void move_ruler(struct app *app, float by)
 {
-    app->cal += by;
+    app->cal += app->out ? -by : by;
     if (app->cal < 0 || app->cal > CAL_LIMIT) {
         app->cal = app->cal < 0 ? 0 : CAL_LIMIT;
         app->speed = 0;
@@ -1272,14 +1272,14 @@ static void draw_value(const struct app *app, const struct canvas *c)
     label(c, DIGITS, CENTRE, 0, 94, WIDTH, 50, text, look->ink);
     label(c, SMALL, CENTRE, 0, 146, WIDTH, 18, app->out ? "cal burned" : "cal", look->quiet);
 
-    /* The ruler runs under a mark that stays in the middle. */
+    /* The ruler runs under a mark that stays in the middle. An activity's runs to the left, as if below 0. */
     enum { TOP = 178, MIDDLE = WIDTH / 2 };
     int from = ((int)app->cal - MIDDLE / CAL_PIXELS) / CAL_STEP - 2;
     for (int i = from < 0 ? 0 : from; i <= CAL_LIMIT / CAL_STEP + 1; ++i) {
-        int cal = i * CAL_STEP, x = MIDDLE + (int)(((float)cal - app->cal) * CAL_PIXELS + (cal >= app->cal ? 0.5f : -0.5f));
-        if (x > WIDTH + 40)
+        int cal = i * CAL_STEP, off = (int)(((float)cal - app->cal) * CAL_PIXELS + (cal >= app->cal ? 0.5f : -0.5f));
+        if (off > WIDTH - MIDDLE + 40)
             break;
-        int away = abs(x - MIDDLE);
+        int x = app->out ? MIDDLE - off : MIDDLE + off, away = abs(off);
         unsigned near = away > 185 ? 40 : 255u - (unsigned)away * 215 / 185; /* paler towards the edges */
         bool label_here = cal % 50 == 0;
         int tall = label_here ? 26 : cal % 25 ? 12 : 18;

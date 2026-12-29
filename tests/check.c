@@ -339,6 +339,45 @@ static void check_wheel(void)
     while (app.screen != DAY) back();
 }
 
+/* What is burned lies to the left of 0. */
+static void check_outtake(void)
+{
+    int count = app.diary.count;
+    open_name(true), typed_new(), keys("7866"), app.focus = 0, centre();
+    CHECK(app.screen == VALUE && app.out && app.cal == 330);
+    app.cal = 0;
+    wheel(1);
+    CHECK(app.cal == 0);
+    wheel(-3);
+    CHECK(app.cal == 15);
+    wheel(1);
+    CHECK(app.cal == 10);
+    app.cal = 100;
+    picture("value-outtake");
+    send("t d 100 190"); /* a finger to the right, for more */
+    for (int x = 110; x <= 300; x += 10) {
+        char m[32];
+        snprintf(m, sizeof m, "t m %d 190", x);
+        send(m);
+    }
+    CHECK(app.cal > 170);
+    float thrown = app.cal;
+    send("t u 300 190");
+    for (int i = 0; i < 400 && app_tick(&app, now) >= 0; ++i) now += 16;
+    CHECK(app.speed == 0 && app.cal > thrown);
+    app.cal = 5;
+    centre();
+    CHECK(app.diary.count == count + 1);
+    for (app.focus = 0; app.rows[app.focus].type != ENTRY || app.rows[app.focus].index != count;) ++app.focus;
+    centre(), wheel(1);
+    CHECK(app.cal == 0 && !app.below);
+    now += 400, wheel(1); /* on past 0: Delete */
+    CHECK(app.below);
+    picture("value-outtake-below");
+    centre(), centre();
+    CHECK(app.diary.count == count && app.screen == DAY);
+}
+
 static void check_zero_and_scroll(void)
 {
     int count = app.diary.count;
@@ -665,6 +704,7 @@ int main(int argc, char **argv)
     check_typing();
     check_flow();
     check_wheel();
+    check_outtake();
     check_zero_and_scroll();
     check_packs(argv[2]);
     check_history();

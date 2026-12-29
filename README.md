@@ -13,7 +13,7 @@ Open **Library → Apps → Calories**. The page has the day's total, then **Mor
 
 1. **Intake or Outtake.** Turn the wheel or tap.
 2. **Name.** What you used last is there before you type. Press each letter's key once, as in T9: `2 2 6 2` finds Banana. Pressing a key again for its next letter works too. Mistakes are corrected (*bannana*, *brocoli*). For a name of your own, pick the box that says **New**.
-3. **Calories.** The usual value is set already. Slide the ruler left or right, or turn the wheel: a fast spin takes bigger steps, a slow turn never does. Push Centre to add it. 0 is fine too, as for celery or water.
+3. **Calories.** The usual value is set already. Slide the ruler, or turn the wheel: clockwise adds to an Intake, anticlockwise to an Outtake, whose ruler grows to the left of 0. A fast spin takes bigger steps, a slow turn never does. Push Centre to add it. 0 is fine too, as for celery or water.
 
 | Control | Does |
 |---|---|
@@ -21,7 +21,7 @@ Open **Library → Apps → Calories**. The page has the day's total, then **Mor
 | Return | One step back. Held, it closes the app |
 | Play/Pause, Previous, Next | Stay with your music |
 
-Open an entry to change or delete it. With the wheel, Delete comes after 0: stop there, turn once more, then push Centre twice. The total at the top opens **History**, which lists the last 30 days, with entries or not, so a forgotten one can be filled in; **Earlier Days** goes further back.
+Open an entry to change or delete it. With the wheel, Delete comes after 0: stop there, turn once more the same way, then push Centre twice. The total at the top opens **History**, which lists the last 30 days, with entries or not, so a forgotten one can be filled in; **Earlier Days** goes further back.
 
 ## Your own foods
 
