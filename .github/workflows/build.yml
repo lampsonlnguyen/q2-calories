@@ -3,7 +3,6 @@ name: Build and release q2-calories
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -61,9 +60,9 @@ jobs:
           path: dist/q2-calories.zip
           if-no-files-found: error
 
-  # Only a version tag publishes: the App Store offers the latest release to every player.
+  # A new number in VERSION on main publishes, once: the App Store offers the latest release to every player.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -78,5 +77,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
-          gh release create "$GITHUB_REF_NAME" dist/q2-calories.zip --verify-tag --generate-notes --title "Calories $GITHUB_REF_NAME"
+          tag="v$(cat VERSION)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "$tag" --json url --jq .url; then
+            echo "$tag is out already: nothing to publish."
+            exit 0
+          fi
+          gh release create "$tag" dist/q2-calories.zip --target "$GITHUB_SHA" --generate-notes --title "Calories $tag"

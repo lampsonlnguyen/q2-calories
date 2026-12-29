@@ -118,7 +118,7 @@ make                                      # dist/q2-calories.zip (needs clang, l
 
 The first `make` downloads about 2 GB of food data, which `tools/fooddata.py` turns into some 66 MB. `build/query defaults 22626` (after `make build/query`) shows what it answers to typed keys.
 
-To release, set `VERSION` and push the tag, such as `v0.4.0`.
+To release, change `VERSION` on `main`: once the build passes, it is published with its tag, such as `v0.4.0`.
 
 ## Credits
 
