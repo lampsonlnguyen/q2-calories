@@ -53,7 +53,7 @@ static int box_at(const struct app *app, int x, int y)
     return -1;
 }
 
-static bool is_list(const struct app *app) { return app->screen == DAY || app->screen == RESULTS || app->screen == HISTORY || app->screen == MINE; }
+static bool is_list(const struct app *app) { return app->screen == DAY || app->screen == RESULTS || app->screen == HISTORY || app->screen == MINE || app->screen == SYNC; }
 static bool can_focus(const struct row *row) { return row->type != SECTION && row->type != NOTE; }
 static int view_height(const struct app *app) { return HEIGHT - app->look.bar_h; }
 
@@ -77,6 +77,12 @@ static void add_row(struct app *app, int type, int index, int h)
     app->height += h;
 }
 
+static const char *const notes[] = {"Send your diary to your own servers.", "On a computer, copy the app's",
+                                    "defaults/servers.example.ini to",
+                                    "userdata/servers.ini and fill in yours.", "SparkyFitness, Schautrack, NutriTrace, wger,",
+                                    "Home Assistant, InfluxDB, Intervals.icu,", "WebDAV and webhooks."};
+enum { NOTES = sizeof notes / sizeof *notes };
+
 static void list_rows(struct app *app)
 {
     int h = app->look.row_h, head = 34;
@@ -92,6 +98,7 @@ static void list_rows(struct app *app)
         }
         app->height += 10;
         add_row(app, MY_FOODS, 0, h);
+        add_row(app, SYNC_PAGE, 0, h);
     } else if (app->screen == RESULTS) {
         bool new_name = app->found_count && !app->found[app->found_count - 1].food;
         if (new_name)
@@ -107,6 +114,14 @@ static void list_rows(struct app *app)
             add_row(app, MY_FOOD, i, h);
         if (!app->foods.mine_count)
             add_row(app, NOTE, 0, h);
+    }
+    else if (app->screen == SYNC) {
+        if (app->servers.count)
+            add_row(app, SYNC_NOW, 0, h);
+        for (int i = 0; i < app->servers.count; ++i)
+            add_row(app, SERVER, i, app->look.tall_h);
+        for (int i = 0; !app->servers.count && i < NOTES; ++i)
+            add_row(app, NOTE, i, i ? 24 : 40);
     }
     if (app->focus >= app->row_count)
         app->focus = app->row_count - 1;
@@ -318,6 +333,7 @@ static void finish(struct app *app, bool remove)
         return;
     }
     if (change >= 0) {
+        app->sync_wanted = app->servers.count > 0;
         app->failed = !(remove ? diary_remove(&app->diary, change) : diary_set(&app->diary, change, cal));
         if (remove || app->failed) {
             go_row(app, DAY, ADD, part);
@@ -327,6 +343,7 @@ static void finish(struct app *app, bool remove)
     } else {
         struct entry entry = {.day = app->day, .part = part, .out = app->out, .cal = cal};
         snprintf(entry.name, sizeof entry.name, "%s", app->name);
+        app->sync_wanted = app->servers.count > 0;
         app->failed = !diary_add(&app->diary, &entry);
         go_row(app, DAY, ADD, part);
         if (app->failed)
@@ -366,6 +383,8 @@ static void activate(struct app *app, int code, int64_t now)
         case NEW_NAME: case RESULT: pick(app, row.index, code); break;
         case ADD: start_new(app, row.index); break;
         case ADD_MINE: start_new(app, -1); break;
+        case SYNC_PAGE: go(app, SYNC); break;
+        case SYNC_NOW: case SERVER: app->sync_wanted = !app->syncing; break;
         case MY_FOODS: app->failed = false; go(app, MINE); break;
         case HISTORY_DAY: show_day(app, app->days[row.index].day); break;
         case ENTRY: {
@@ -428,6 +447,7 @@ static void back(struct app *app)
         break;
     case HISTORY: show_day(app, app->today); break;
     case MINE: go_row(app, DAY, MY_FOODS, 0); break;
+    case SYNC: go_row(app, DAY, SYNC_PAGE, 0); break;
     }
 }
 
@@ -653,7 +673,16 @@ void app_init(struct app *app, const char *folder, const struct tm *now)
         snprintf(built_in, sizeof built_in, "%.420s/defaults/%s.fdb", folder, packs[i]);
         pack_open(&app->packs[i], built_in);
     }
+    servers_load(&app->servers, app->diary.folder);
+    app->sync_wanted = app->servers.count > 0;
     app_clock(app, now);
+}
+
+void app_syncing(struct app *app, bool syncing)
+{
+    app->syncing = syncing;
+    if (syncing)
+        app->sync_wanted = false;
 }
 
 /* ---- Drawing ---- */
@@ -693,6 +722,20 @@ static void chevron(const struct canvas *c, int middle, uint32_t ink)
 {
     stroke(c, 325, middle - 7, 332, middle, 2, ink);
     stroke(c, 332, middle, 325, middle + 7, 2, ink);
+}
+
+static void server_state(const struct app *app, const struct server *s, char out[80])
+{
+    static const char *const says[] = {
+        [SYNC_NEVER] = "Not sent yet", [SYNC_BUSY] = "Sending\033", [SYNC_DONE] = "Up to date", [SYNC_OFFLINE] = "Can't be reached",
+        [SYNC_REFUSED] = "Key or password refused", [SYNC_FAILED] = "Not everything was sent",
+        [SYNC_CARD] = "The card can't be written", [SYNC_SETTINGS] = "Check servers.ini"};
+    if (app->syncing && s->status != SYNC_SETTINGS)
+        snprintf(out, 80, "%s", says[SYNC_BUSY]);
+    else if (s->status == SYNC_FAILED && s->code)
+        snprintf(out, 80, "%s " DOT_SIGN " HTTP %d", says[SYNC_FAILED], s->code);
+    else
+        snprintf(out, 80, "%s", says[s->status]);
 }
 
 static void draw_row(const struct app *app, const struct canvas *c, int i)
@@ -756,8 +799,31 @@ static void draw_row(const struct app *app, const struct canvas *c, int i)
         label(c, BODY, LEFT, x, y, 240, h, "My Foods", ink);
         chevron(c, middle, ink);
         break;
+    case SYNC_PAGE: {
+        bool wrong = false;
+        for (int j = 0; j < app->servers.count; ++j)
+            wrong = wrong || app->servers.at[j].status > SYNC_DONE;
+        label(c, BODY, LEFT, x, y, 100, h, "Sync", ink);
+        if (app->servers.count)
+            label(c, SMALL, RIGHT, x, y, 312 - x, h, app->syncing ? "Sending\033" : wrong ? "Not everything was sent" : "", soft);
+        chevron(c, middle, ink);
+        break;
+    }
+    case SYNC_NOW:
+        label(c, BODY, LEFT, x, y, 240, h, app->syncing ? "Sending\033" : "Sync Now", ink);
+        break;
+    case SERVER: {
+        const struct server *s = &app->servers.at[row->index];
+        const char *more = strpbrk(s->name, " \t");
+        plain_text(number, sizeof number, more ? more + 1 : "");
+        snprintf(text, sizeof text, "%s%s%s", server_title(s->type), more ? " " DOT_SIGN " " : "", number);
+        label(c, BODY, LEFT, x, y + 4, end - x, h / 2, text, ink);
+        server_state(app, s, text);
+        label(c, SMALL, LEFT, x, y + h / 2 + 2, end - x, h / 2 - 6, text, soft);
+        break;
+    }
     case NOTE:
-        label(c, SMALL, LEFT, x, y, end - x, h, "What you add is remembered here.", look->quiet);
+        label(c, SMALL, LEFT, x, y, end - x, h, app->screen == SYNC ? notes[row->index] : "What you add is remembered here.", look->quiet);
         break;
     case NEW_NAME: {
         char name[NAME_SIZE];
@@ -972,12 +1038,13 @@ void app_draw(const struct app *app, uint32_t *pixels, unsigned stride, int64_t 
     case KIND: snprintf(title, sizeof title, "Add to %s", where); break;
     case RESULTS: snprintf(title, sizeof title, "Results"); break;
     case HISTORY: snprintf(title, sizeof title, "History"); break;
+    case SYNC: snprintf(title, sizeof title, "Sync"); break;
     case MINE: snprintf(title, sizeof title, "My Foods"); break;
     default: snprintf(title, sizeof title, "%s " DOT_SIGN " %s", where, kind); break;
     }
     /* What failed is in the title, always in sight. */
     bool unread = (app->screen == DAY && app->diary.locked) || (app->screen == MINE && app->foods.locked);
-    if (is_list(app) && (unread || (app->failed && app->screen != HISTORY))) {
+    if (is_list(app) && (unread || (app->failed && app->screen != HISTORY && app->screen != SYNC))) {
         size_t n = strlen(title);
         snprintf(title + n, sizeof title - n, " " DOT_SIGN " %s", unread ? "Not Loaded" : "Not Saved");
     }
