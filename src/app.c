@@ -117,6 +117,8 @@ static void list_rows(struct app *app)
     } else if (app->screen == HISTORY) {
         for (int i = 0; i < app->day_count; ++i)
             add_row(app, HISTORY_DAY, i, app->look.tall_h);
+        if (app->day_count < DAY_LIMIT)
+            add_row(app, EARLIER, 0, h);
     } else if (app->screen == MINE) {
         add_row(app, ADD_MINE, 0, h);
         for (int i = 0; i < app->foods.mine_count; ++i)
@@ -174,22 +176,59 @@ static void reveal(struct app *app)
         scroll_to(app, (float)below);
 }
 
+/* After a finger has moved the list the choice is a row in sight: Centre never opens one that can't be seen. */
+static void follow(struct app *app)
+{
+    int top = (int)app->scroll, end = top + view_height(app) - 20, first = -1, last = -1;
+    for (int i = 0; i < app->row_count; ++i)
+        if (can_focus(&app->rows[i]) && app->rows[i].y >= top && app->rows[i].y + app->rows[i].h <= end) {
+            last = i;
+            if (first < 0)
+                first = i;
+        }
+    if (first >= 0)
+        app->focus = app->focus < first ? first : app->focus > last ? last : app->focus;
+}
+
+static int day_before(int day)
+{
+    static const int lengths[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int y = day / 10000, m = day / 100 % 100, d = day % 100;
+    if (d > 1)
+        return day - 1;
+    if (m == 1)
+        return (y - 1) * 10000 + 1231;
+    return (y * 100 + m - 1) * 100 + lengths[m - 2] + (m == 3 && y % 4 == 0 && (y % 100 || y % 400 == 0));
+}
+
+/* The last days, with entries or not, so that a forgotten one can be filled in; before them, the ones with entries. */
+static void list_days(struct app *app)
+{
+    static struct totals logged[DAY_LIMIT];
+    int count = diary_days(app->diary.folder, logged, DAY_LIMIT), day = app->today, n = 0;
+    for (int at = 0, left = app->span; n < DAY_LIMIT && (left || at < count);) {
+        bool has = at < count && (!left || logged[at].day >= day);
+        if (left && (!has || logged[at].day == day)) {
+            app->days[n++] = has ? logged[at++] : (struct totals){.day = day};
+            day = day_before(day);
+            --left;
+        } else
+            app->days[n++] = logged[at++];
+    }
+    app->day_count = n;
+}
+
 static void go(struct app *app, enum screen screen)
 {
     app->screen = screen;
     app->focus = 0;
     app->scroll = app->speed = 0;
-    app->wheel = app->run = 0;
+    app->wheel = app->run = app->turned = 0;
+    app->spin = 0;
     app->touch = -1;
-    app->down = app->sure = false;
-    if (screen == HISTORY) {
-        app->day_count = diary_days(app->diary.folder, app->days, DAY_LIMIT - 1);
-        if (!app->day_count || app->days[0].day < app->today) { /* today is there without an entry too */
-            memmove(app->days + 1, app->days, (size_t)app->day_count * sizeof *app->days);
-            app->days[0] = (struct totals){.day = app->today};
-            ++app->day_count;
-        }
-    }
+    app->down = app->sure = app->below = false;
+    if (screen == HISTORY)
+        list_days(app);
     if (screen == TRANSFER)
         app->file_count = import_files(app->exchange, app->files, FILE_LIMIT_SHOWN);
     if (is_list(app))
@@ -355,9 +394,6 @@ static int value(const struct app *app) { return (int)(app->cal + 0.5f); }
 static void finish(struct app *app, bool remove)
 {
     int cal = value(app), part = app->part, change = app->change;
-    remove = remove || !cal;
-    if (change < 0 && remove && !foods_find(&app->foods, app->name, app->out))
-        return; /* a new name without calories; water has none either, but is known */
     if (part < 0) {
         if (change >= 0 && remove)
             foods_forget(&app->foods, change);
@@ -496,6 +532,8 @@ static void activate(struct app *app, int code, int64_t now)
             pick(app, code, -1);
         break;
     case VALUE:
+        if (code == SAVE)
+            app->sure = false;
         if (code == DELETE && !app->sure)
             app->sure = true;
         else if (code == SAVE || code == DELETE)
@@ -505,7 +543,26 @@ static void activate(struct app *app, int code, int64_t now)
         const struct row row = app->rows[code];
         app->focus = code;
         switch (row.type) {
-        case SUMMARY: go(app, HISTORY); break;
+        case SUMMARY:
+            if (app->day == app->today)
+                app->span = SPAN;
+            go(app, HISTORY);
+            break;
+        case EARLIER: {
+            int from = app->day_count;
+            /* Those with entries are listed already: on to the first day that is new. */
+            int before = app->today;
+            for (int i = 0; i < app->span; ++i)
+                before = day_before(before);
+            app->span += SPAN;
+            go(app, HISTORY);
+            for (int i = 0; i < app->day_count; ++i)
+                if (app->days[i].day == before)
+                    from = i;
+            app->focus = from < app->row_count ? from : app->row_count - 1;
+            reveal(app);
+            break;
+        }
         case NEW_NAME: case RESULT: pick(app, row.index, code); break;
         case ADD: start_new(app, row.index); break;
         case ADD_MINE: start_new(app, -1); break;
@@ -608,6 +665,25 @@ static void back(struct app *app)
     }
 }
 
+/* How fast the wheel turns, over the last tenth of a second. What it was before a rest or a turn the other way doesn't count. */
+static void wheel_speed(struct app *app, int travel, int64_t now)
+{
+    int64_t ms = now - app->spin_at;
+    if (ms > 150 || (app->turned > 0 && travel < 0) || (app->turned < 0 && travel > 0)) {
+        app->spin = 0;
+        app->spin_at = now;
+        app->turned = travel;
+        return;
+    }
+    app->turned += travel;
+    if (ms < 30)
+        return;
+    float speed = (float)abs(app->turned) * 1000 / (float)ms, part = ms < 90 ? (float)ms / 90 : 1;
+    app->spin += (speed - app->spin) * part;
+    app->spin_at = now;
+    app->turned = 0;
+}
+
 /* Clockwise is positive. What is short of a step is kept for the next message. */
 static int wheel_steps(struct app *app, int travel, int64_t now)
 {
@@ -615,26 +691,33 @@ static int wheel_steps(struct app *app, int travel, int64_t now)
     if (now - app->wheel_at >= WHEEL_IDLE_MS || (app->wheel > 0 && travel < 0) || (app->wheel < 0 && travel > 0))
         app->wheel = 0;
     app->wheel_at = now;
+    wheel_speed(app, travel, now);
     int fine = app->wheel + travel * WHEEL_FINE;
     app->wheel = fine % units;
     return -(fine / units);
 }
 
+/* A slow turn goes line by line however long it is; only a fast one takes bigger steps. */
 static void turn_value(struct app *app, int steps, int64_t now)
 {
     int way = steps < 0 ? -1 : 1, cal = value(app);
     if (now - app->run_at > 250 || (app->run < 0) != (way < 0))
         app->run = 0;
     app->run_at = now;
+    app->speed = 0;
+    app->sure = false;
+    if (way > 0 && app->below) { /* back from Delete to 0 */
+        app->below = false;
+        steps -= way;
+    } else if (way < 0 && !cal && !app->run && app->change >= 0)
+        app->below = true; /* not at the end of a spin to 0, which is a value like others */
     for (; steps; steps -= way) {
         app->run += way;
-        int fast = abs(app->run), step = fast > 45 ? 50 : fast > 25 ? 25 : fast > 12 ? 10 : CAL_STEP;
+        int step = abs(app->run) < 4 || app->spin < 130 ? CAL_STEP : app->spin < 280 ? 10 : app->spin < 440 ? 25 : 50;
         cal = way > 0 ? (cal / step + 1) * step : (cal - 1) / step * step;
         cal = cal < 0 ? 0 : cal > CAL_LIMIT ? CAL_LIMIT : cal;
     }
     app->cal = (float)cal;
-    app->speed = 0;
-    app->sure = false;
 }
 
 static void turn(struct app *app, int steps, int64_t now)
@@ -713,7 +796,7 @@ static void touch(struct app *app, char phase, int x, int y, int64_t now)
             return;
         if (!app->dragged && abs(ruler ? x - app->touch_x : y - app->touch_y) > TOUCH_SLOP) {
             app->dragged = true;
-            app->sure = false;
+            app->sure = app->below = false;
             app->last_x = x;
             app->last_y = y;
             if (list) app->touch = -1;
@@ -727,7 +810,10 @@ static void touch(struct app *app, char phase, int x, int y, int64_t now)
         app->last_x = x;
         app->last_y = y;
         if (ruler) move_ruler(app, by / CAL_PIXELS);
-        else scroll_to(app, app->scroll + by);
+        else {
+            scroll_to(app, app->scroll + by);
+            follow(app);
+        }
         return;
     }
     app->down = false;
@@ -767,7 +853,7 @@ void app_input(struct app *app, const char *message, int64_t now)
         if (a == RETURN_KEY)
             back(app);
         else if (a == CENTRE_KEY)
-            activate(app, app->screen == VALUE ? SAVE : app->screen == NAME && app->focus >= shown(app) ?
+            activate(app, app->screen == VALUE ? app->below ? DELETE : SAVE : app->screen == NAME && app->focus >= shown(app) ?
                           app->focus - shown(app) + SUGGESTIONS : app->focus, now);
     }
 }
@@ -780,7 +866,10 @@ int app_tick(struct app *app, int64_t now)
         float by = app->speed * (float)ms, before = app->scroll;
         app->speed -= app->speed * (float)ms / 325;
         if (app->screen == VALUE) move_ruler(app, by / CAL_PIXELS);
-        else scroll_to(app, before + by);
+        else {
+            scroll_to(app, before + by);
+            follow(app);
+        }
         if ((app->speed < 0.03f && app->speed > -0.03f) || (is_list(app) && ms && app->scroll == before))
             settle(app);
         if (app->speed != 0)
@@ -821,6 +910,7 @@ void app_init(struct app *app, const char *folder, const struct tm *now)
     char built_in[512], mine[512];
     memset(app, 0, sizeof *app);
     app->touch = -1;
+    app->span = SPAN;
     app->wheel_units = WHEEL_DEFAULT;
     look_read(&app->look, "", "", 0);
     snprintf(app->diary.folder, sizeof app->diary.folder, "%.420s/userdata", folder);
@@ -943,6 +1033,7 @@ static void draw_row(const struct app *app, const struct canvas *c, int i)
         stroke(c, x + 7, middle - 6, x + 7, middle + 6, 2, ink);
         label(c, BODY, LEFT, x + 24, y, 240, h, row->type == ADD ? "Add" : "New Food or Activity", ink);
         break;
+    case EARLIER: label(c, BODY, LEFT, x, y, 240, h, "Earlier Days", ink); break;
     case MY_FOODS:
         label(c, BODY, LEFT, x, y, 240, h, "My Foods", ink);
         chevron(c, middle, ink);
@@ -1041,8 +1132,12 @@ static void draw_row(const struct app *app, const struct canvas *c, int i)
         day_name(app, sum->day, text);
         label(c, BODY, LEFT, x, y + 4, 180, h / 2, text, ink);
         commas(number, sizeof number, sum->in - sum->out);
-        label(c, BODY, RIGHT, x, y + 4, 312 - x, h / 2, number, ink);
-        in_out(text, *sum);
+        if (sum->count)
+            label(c, BODY, RIGHT, x, y + 4, 312 - x, h / 2, number, ink);
+        if (sum->count)
+            in_out(text, *sum);
+        else
+            snprintf(text, sizeof text, "No entries");
         label(c, SMALL, LEFT, x, y + h / 2 + 2, 270, h / 2 - 6, text, soft);
         chevron(c, middle, ink);
         break;
@@ -1200,9 +1295,9 @@ static void draw_value(const struct app *app, const struct canvas *c)
     int n = boxes(app, box);
     for (int i = 0; i < n; ++i) {
         if (box[i].code == SAVE)
-            button(app, c, &box[i], 20, true, app->change >= 0 && !value(app) ? "Delete" : app->change < 0 && app->part >= 0 ? "Add" : "Save");
+            button(app, c, &box[i], 20, !app->below, app->change < 0 && app->part >= 0 ? "Add" : "Save");
         else if (box[i].code == DELETE)
-            button(app, c, &box[i], 20, false, app->sure ? "Sure?" : "Delete");
+            button(app, c, &box[i], 20, app->below, app->sure ? "Sure?" : "Delete");
     }
 }
 

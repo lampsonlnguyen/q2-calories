@@ -250,7 +250,21 @@ static void check_flow(void)
     wheel(1), centre();
     CHECK(app.diary.entries[0].cal == 105 && app.rows[app.focus].type == ENTRY);
     centre();
-    app.cal = 0;
+    app.cal = 5;
+    wheel(2);
+    wheel(-9); /* a spin ends at 0, which is saved like others */
+    CHECK(app.cal == 0 && !app.below);
+    centre();
+    CHECK(app.diary.count == 3 && app.diary.entries[0].cal == 0 && app.rows[app.focus].type == ENTRY);
+    centre();
+    now += 400, wheel(-1);
+    CHECK(app.below);
+    wheel(1);
+    CHECK(!app.below && app.cal == 0);
+    now += 400, wheel(-1);
+    picture("value-below");
+    centre();
+    CHECK(app.sure && app.diary.count == 3);
     centre();
     CHECK(app.diary.count == 2 && !strcmp(app.diary.entries[0].name, "Lams Stew"));
     app.focus = 2;
@@ -288,6 +302,73 @@ static int place(const char *name)
     for (int i = 0; i < app.found_count; ++i)
         if (app.found[i].food && !strcmp(app.found[i].food->name, name)) return i;
     return -1;
+}
+
+/* A thumb on the wheel: its travel comes in as the firmware's UI loop passes. */
+static void spin(int turns_in_100, int speed) /* speed: 200 is a turn a second */
+{
+    char m[16];
+    double at = 0;
+    int sent = 0, whole = abs(turns_in_100) * 2;
+    while (sent < whole) {
+        at += speed * .016;
+        int travel = (at < whole ? (int)at : whole) - sent;
+        sent += travel;
+        snprintf(m, sizeof m, "w %d", turns_in_100 > 0 ? -travel : travel);
+        if (travel) app_input(&app, m, now);
+        now += 16;
+    }
+    now += 1200;
+}
+
+static void check_wheel(void)
+{
+    open_name(false), typed_new(), keys("2775"), app.focus = 0, centre();
+    static const struct { int speed, least, most; } turns[] = {{40, 210, 210}, {100, 210, 210}, {200, 240, 420}, {400, 700, 1600}};
+    for (int i = 0; i < 4; ++i) { /* three turns: how far depends on the speed */
+        app.cal = 0;
+        spin(300, turns[i].speed);
+        if (app.cal < turns[i].least || app.cal > turns[i].most) fprintf(stderr, "%d a second: %.0f\n", turns[i].speed, (double)app.cal);
+        CHECK(app.cal >= turns[i].least && app.cal <= turns[i].most);
+    }
+    app_config(&app, "[Q2POD]\nWHEELSENSITIVITY = 200\n", "", 600); /* more steps, not bigger ones */
+    app.cal = 0;
+    spin(100, 100);
+    CHECK(app.cal == 285 || app.cal == 280);
+    app_config(&app, "", "", 600);
+    while (app.screen != DAY) back();
+}
+
+static void check_zero_and_scroll(void)
+{
+    int count = app.diary.count;
+    open_name(false), typed_new(), letters("zzq"), app.focus = app.found_count - 1, centre();
+    CHECK(app.screen == VALUE);
+    app.cal = 0;
+    picture("value-zero");
+    centre(); /* celery */
+    CHECK(app.screen == DAY && app.diary.count == count + 1 && !app.diary.entries[count].cal);
+    has("userdata/log-2026-12.tsv", "\tmorning\tin\t0\tZzq\t");
+    CHECK(diary_remove(&app.diary, count));
+    for (int i = 0; i < 12; ++i) {
+        struct entry entry = {.day = app.today, .cal = i, .name = "Long day"};
+        CHECK(diary_add(&app.diary, &entry));
+    }
+    open_name(false), back(), back(), app.focus = 0, app.scroll = 0;
+    for (int pass = 0; pass < 2; ++pass) { /* down with a finger, then up */
+        send(pass ? "t d 180 60" : "t d 180 300");
+        for (int i = 1; i <= 24; ++i) {
+            char m[32];
+            snprintf(m, sizeof m, "t m 180 %d", pass ? 60 + i * 10 : 300 - i * 10);
+            send(m);
+            const struct row *row = &app.rows[app.focus];
+            CHECK(i < 3 || (row->y >= (int)app.scroll && row->y + row->h <= (int)app.scroll + HEIGHT - app.look.bar_h));
+        }
+        now += 200, send(pass ? "t u 180 300" : "t u 180 60");
+        CHECK(pass ? app.scroll == 0 : app.focus > 1);
+    }
+    while (app.diary.count > count) CHECK(diary_remove(&app.diary, app.diary.count - 1));
+    open_name(false), back(), back();
 }
 
 static void check_packs(const char *sample)
@@ -349,9 +430,21 @@ static void check_history(void)
     put("userdata/log-2026-11.tsv", "# mine\n2026-11-30\tnoon\tin\t700\tPhở Bò\n2026-11-02\tnoon\tin\t1\tTea\nnot a line\n");
     app.focus = 0;
     centre();
-    CHECK(app.screen == HISTORY && app.day_count == 3 && app.days[0].day == 20261229 && app.days[1].day == 20261130);
+    CHECK(app.screen == HISTORY && app.day_count == 31 && app.days[0].day == 20261229 && app.days[1].day == 20261228 && !app.days[1].count);
+    CHECK(app.days[28].day == 20261201 && app.days[29].day == 20261130 && app.days[29].count == 1 && app.days[30].day == 20261102 && app.rows[31].type == EARLIER);
     picture("history");
-    app.focus = 1;
+    app.focus = 1, centre(); /* yesterday, without an entry yet */
+    CHECK(app.day == 20261228 && !diary_total(&app.diary, 20261228, -1).count);
+    open_name(false), typed_new(), keys("2775"), app.focus = 0, centre(), centre();
+    has("userdata/log-2026-12.tsv", "2026-12-28\tmorning\tin\t");
+    back();
+    CHECK(app.screen == HISTORY && app.focus == 1 && app.days[1].count == 1);
+    app.focus = 31, centre(); /* Earlier Days */
+    CHECK(app.day_count == 60 && app.focus == 30 && app.days[30].day == 20261129 && app.days[57].day == 20261102 && app.days[57].count == 1);
+    for (int i = 0; i < 12; ++i) app.focus = app.day_count, centre();
+    CHECK(app.day_count == 420 && app.days[419].day == 20251105 && app.days[363].day == 20251231);
+    picture("history-earlier");
+    app.focus = 29;
     centre();
     CHECK(app.day == 20261130 && app.diary.count == 2);
     picture("day-past");
@@ -360,9 +453,14 @@ static void check_history(void)
     has("userdata/log-2026-11.tsv", "2026-11-30\tmorning\tin\t");
     has("userdata/log-2026-11.tsv", "Phở Bò");
     back();
-    CHECK(app.screen == HISTORY && app.focus == 1);
+    CHECK(app.screen == HISTORY && app.focus == 29);
     back();
     CHECK(app.screen == DAY && app.day == app.today);
+    centre();
+    CHECK(app.day_count == 31);
+    back();
+    for (int i = 0; i < app.diary.count; ++i) /* as it was before */
+        if (app.diary.entries[i].day == 20261228) CHECK(diary_remove(&app.diary, i--));
 
     today.tm_mday = 30; /* midnight */
     app_clock(&app, &today);
@@ -566,6 +664,8 @@ int main(int argc, char **argv)
     CHECK(app.foods.built_in_count > 300 && !app.foods.locked && app.day == 20261229);
     check_typing();
     check_flow();
+    check_wheel();
+    check_zero_and_scroll();
     check_packs(argv[2]);
     check_history();
     check_sync_page();

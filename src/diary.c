@@ -166,8 +166,10 @@ struct totals diary_total(const struct diary *d, int day, int part)
 {
     struct totals sum = {.day = day};
     for (int i = 0; i < d->count; ++i)
-        if (d->entries[i].day == day && (part < 0 || d->entries[i].part == part))
+        if (d->entries[i].day == day && (part < 0 || d->entries[i].part == part)) {
             *(d->entries[i].out ? &sum.out : &sum.in) += d->entries[i].cal;
+            ++sum.count;
+        }
     return sum;
 }
 
@@ -197,7 +199,7 @@ int diary_days(const char *folder, struct totals *days, int limit)
 {
     int months[MONTH_LIMIT], month_count = diary_months(folder, months), count = 0;
     for (int m = 0; m < month_count; ++m) {
-        struct totals sums[32] = {{0, 0, 0}};
+        struct totals sums[32] = {{0, 0, 0, 0}};
         char path[512];
         bool ok;
         char *text = read_file(month_file(folder, months[m], path), &ok), *rest = text;
@@ -208,6 +210,7 @@ int diary_days(const char *folder, struct totals *days, int limit)
             struct totals *sum = &sums[e.day % 100];
             sum->day = e.day;
             *(e.out ? &sum->out : &sum->in) += e.cal;
+            ++sum->count;
         }
         free(text);
         for (int i = 31; i > 0 && count < limit; --i)

@@ -9,10 +9,10 @@
 #include <time.h>
 
 enum screen { DAY, KIND, NAME, RESULTS, VALUE, HISTORY, MINE, SYNC, MODES, TRANSFER, IMPORT };
-enum { SUGGESTIONS = 4, RESULT_LIMIT = 60, KEYS = 12, ROW_LIMIT = ENTRY_LIMIT + 16, DAY_LIMIT = 4000 };
+enum { SUGGESTIONS = 4, RESULT_LIMIT = 60, KEYS = 12, ROW_LIMIT = ENTRY_LIMIT + 16, DAY_LIMIT = 4000, SPAN = 30 };
 
 struct row {
-    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NEW_NAME, RESULT, SYNC_PAGE, SYNC_NOW, SERVER, MODE,
+    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NEW_NAME, RESULT, EARLIER, SYNC_PAGE, SYNC_NOW, SERVER, MODE,
            TRANSFER_PAGE, EXPORT, UNDO, HEADING, IMPORT_FILE, DATES, IMPORT_ADD, NOTE } type;
     int index; /* of the part, entry, day or food */
     int y, h;
@@ -35,6 +35,7 @@ struct app {
     int part;   /* -1: one of My Foods, not an entry */
     int change; /* the entry, or the food of My Foods; -1 for a new one */
     bool out, sure; /* sure: Delete was pressed once */
+    bool below;     /* the wheel went on below 0: Centre is for Delete */
     struct typing typing;
     bool digits;
     int64_t typed_at;
@@ -48,13 +49,16 @@ struct app {
     /* Input */
     int wheel, wheel_units, run;
     int64_t wheel_at, run_at;
+    int turned;     /* the wheel's travel since spin_at */
+    float spin;     /* its speed now: 200 is a turn a second */
+    int64_t spin_at;
     int touch, touch_x, touch_y, last_x, last_y; /* touch: the button or row under it, -1 for none */
     bool dragged, down;
     int64_t moved_at, ticked_at;
     float speed; /* of what a finger has thrown, in pixels a millisecond */
 
     struct totals days[DAY_LIMIT];
-    int day_count;
+    int day_count, span; /* span: so many days are listed, with entries or not; before them, those with some */
     struct foods foods;
     struct diary diary;
     struct servers servers;

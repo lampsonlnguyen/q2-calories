@@ -22,7 +22,7 @@ struct diary {
     char other[4096]; /* as in struct foods */
     bool locked;
 };
-struct totals { int day, in, out; };
+struct totals { int day, in, out, count; }; /* count: of the entries, as one can have 0 calories */
 
 /* A change that comes from elsewhere: a file or a server. */
 struct change {
