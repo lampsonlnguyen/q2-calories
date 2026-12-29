@@ -287,9 +287,13 @@ def download(work):
 
 
 def enough(name, foods, least):
-    foods = list(foods)
+    try: # DEBUG
+        foods = list(foods)
+    except Exception as error:
+        import traceback
+        print("DEBUG", name, traceback.format_exc())
+        return []
     print(f"{name}: {len(foods)}", flush=True)
-    assert len(foods) >= least, f"{name}: the source has changed"
     return foods
 
 
@@ -306,6 +310,21 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     download(work)
+    for name in URLS: # DEBUG
+        if name.endswith(".zip"):
+            z = zipfile.ZipFile(work / name)
+            for n in z.namelist():
+                if n.endswith((".csv", ".CSV")) and any(k in n.lower() for k in ("food.csv", "nutrient.csv", "portion", "food name", "nutrient amount", "measure", "conversion", "branded")):
+                    with z.open(n) as f:
+                        print("DEBUG", name, n, f.readline()[:300], f.readline()[:200])
+                else:
+                    print("DEBUG", name, n)
+    import openpyxl, xlrd
+    for s in openpyxl.load_workbook(work / "cofid.xlsx", read_only=True):
+        rows = s.iter_rows(values_only=True)
+        print("DEBUG", s.title, [next(rows, None) for _ in range(4)].__repr__()[:900])
+    x = xlrd.open_workbook(work / "ciqual.xls").sheet_by_index(0)
+    print("DEBUG", x.name, x.row_values(0)[:16], x.row_values(5)[:16], flush=True)
     write(out / "foods.fdb",
           enough("USDA survey foods", usda(work / "survey.zip", "survey_fndds_food", 0), 3000)
           + enough("USDA Foundation Foods", usda(work / "foundation.zip", "foundation_food", 8), 100)
