@@ -33,7 +33,7 @@ $(CARD)/%: %
 dist/q2-calories.zip: $(FILES)
 	cd dist && rm -f q2-calories.zip && zip -q q2-calories.zip $(patsubst dist/%,%,$(FILES))
 
-# Downloads about 1.5 GB; needs openpyxl and xlrd
+# Downloads about 2 GB; needs openpyxl and xlrd
 $(DATA) &: tools/fooddata.py
 	python3 tools/fooddata.py build/fooddata defaults
 
