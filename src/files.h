@@ -16,4 +16,5 @@ bool keep_line(char *text, size_t size, const char *line);
 int read_calories(const char *text);
 FILE *save_begin(const char *path);
 bool save_end(FILE *file, const char *path);
+void save_drop(FILE *file, const char *path); /* what is there stays */
 #endif

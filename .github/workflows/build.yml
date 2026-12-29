@@ -18,7 +18,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld make gcc python3 zip unzip file squashfs-tools curl binutils python3-openpyxl python3-xlrd libcurl4-openssl-dev
+          sudo apt-get install -y clang lld make gcc python3 zip unzip file squashfs-tools curl binutils python3-openpyxl python3-xlrd libcurl4-openssl-dev zlib1g-dev
       - name: Test, with sanitizers too
         run: |
           make check CFLAGS="-O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all"

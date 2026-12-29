@@ -75,6 +75,14 @@ FILE *save_begin(const char *path)
     return fopen(temp, "w");
 }
 
+void save_drop(FILE *file, const char *path)
+{
+    char temp[520];
+    snprintf(temp, sizeof temp, "%s.new", path);
+    fclose(file);
+    unlink(temp);
+}
+
 bool save_end(FILE *file, const char *path)
 {
     char temp[520];

@@ -53,8 +53,8 @@ static int box_at(const struct app *app, int x, int y)
     return -1;
 }
 
-static bool is_list(const struct app *app) { return app->screen == DAY || app->screen == RESULTS || app->screen == HISTORY || app->screen == MINE || app->screen == SYNC; }
-static bool can_focus(const struct row *row) { return row->type != SECTION && row->type != NOTE; }
+static bool is_list(const struct app *app) { return app->screen != KIND && app->screen != NAME && app->screen != VALUE; }
+static bool can_focus(const struct row *row) { return row->type != SECTION && row->type != HEADING && row->type != NOTE; }
 static int view_height(const struct app *app) { return HEIGHT - app->look.bar_h; }
 
 /* The end of a list stays clear of the screen's round corners. */
@@ -77,11 +77,19 @@ static void add_row(struct app *app, int type, int index, int h)
     app->height += h;
 }
 
-static const char *const notes[] = {"Send your diary to your own servers.", "On a computer, copy the app's",
-                                    "defaults/servers.example.ini to",
-                                    "userdata/servers.ini and fill in yours.", "SparkyFitness, Schautrack, NutriTrace, wger,",
-                                    "Home Assistant, InfluxDB, Intervals.icu,", "WebDAV and webhooks."};
-enum { NOTES = sizeof notes / sizeof *notes };
+static const char *const sync_notes[] = {
+    "Send your diary to your own servers.", "On a computer, copy the app's", "defaults/servers.example.ini to",
+    "userdata/servers.ini and fill in yours.", "SparkyFitness, Schautrack, NutriTrace, wger,",
+    "Home Assistant, InfluxDB, Intervals.icu,", "WebDAV and webhooks."};
+static const char *const file_notes[] = {
+    "Put a CSV or ZIP file that another app", "exported in the card's Calories folder,", "then open this page again."};
+#define COUNT(list) (int)(sizeof(list) / sizeof *(list))
+
+static const char *note_text(const struct app *app, int i)
+{
+    return app->screen == SYNC ? sync_notes[i] : app->screen == TRANSFER ? file_notes[i] : app->screen == IMPORT ? app->lines[i] :
+           "What you add is remembered here.";
+}
 
 static void list_rows(struct app *app)
 {
@@ -99,6 +107,7 @@ static void list_rows(struct app *app)
         app->height += 10;
         add_row(app, MY_FOODS, 0, h);
         add_row(app, SYNC_PAGE, 0, h);
+        add_row(app, TRANSFER_PAGE, 0, h);
     } else if (app->screen == RESULTS) {
         bool new_name = app->found_count && !app->found[app->found_count - 1].food;
         if (new_name)
@@ -114,17 +123,41 @@ static void list_rows(struct app *app)
             add_row(app, MY_FOOD, i, h);
         if (!app->foods.mine_count)
             add_row(app, NOTE, 0, h);
-    }
-    else if (app->screen == SYNC) {
+    } else if (app->screen == SYNC) {
         if (app->servers.count)
             add_row(app, SYNC_NOW, 0, h);
         for (int i = 0; i < app->servers.count; ++i)
             add_row(app, SERVER, i, app->look.tall_h);
-        for (int i = 0; !app->servers.count && i < NOTES; ++i)
+        for (int i = 0; !app->servers.count && i < COUNT(sync_notes); ++i)
             add_row(app, NOTE, i, i ? 24 : 40);
+    } else if (app->screen == MODES) {
+        for (int mode = 0; mode < 3; ++mode)
+            if (mode != MODE_BOTH || server_gives(app->servers.at[app->server].type))
+                add_row(app, MODE, mode, app->look.tall_h);
+    } else if (app->screen == TRANSFER) {
+        add_row(app, EXPORT, 0, app->look.tall_h);
+        if (app->undo)
+            add_row(app, UNDO, 0, h);
+        add_row(app, HEADING, 0, head);
+        for (int i = 0; i < app->file_count; ++i)
+            add_row(app, IMPORT_FILE, i, app->look.tall_h);
+        for (int i = 0; !app->file_count && i < COUNT(file_notes); ++i)
+            add_row(app, NOTE, i, 24);
+    } else if (app->screen == IMPORT) {
+        app->height = 8;
+        for (int i = 0; i < 4 && *app->lines[i]; ++i)
+            add_row(app, NOTE, i, 26);
+        app->height += 8;
+        if (app->import.either)
+            add_row(app, DATES, 0, h);
+        if (app->import.count)
+            add_row(app, IMPORT_ADD, 0, h);
     }
     if (app->focus >= app->row_count)
         app->focus = app->row_count - 1;
+    for (int i = app->focus; !can_focus(&app->rows[app->focus]) && i < app->row_count; ++i)
+        if (can_focus(&app->rows[i]))
+            app->focus = i;
     scroll_to(app, app->scroll);
 }
 
@@ -157,6 +190,8 @@ static void go(struct app *app, enum screen screen)
             ++app->day_count;
         }
     }
+    if (screen == TRANSFER)
+        app->file_count = import_files(app->exchange, app->files, FILE_LIMIT_SHOWN);
     if (is_list(app))
         list_rows(app);
 }
@@ -354,6 +389,97 @@ static void finish(struct app *app, bool remove)
     foods_save(&app->foods);
 }
 
+static void day_name(const struct app *app, int day, char out[32])
+{
+    static const char *const week[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    static const int shift[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    int y = day / 10000, m = day / 100 % 100, d = day % 100, s = m < 3 ? y - 1 : y;
+    if (day == app->today)
+        snprintf(out, 32, "Today");
+    else if (y == app->today / 10000)
+        snprintf(out, 32, "%s, %s %d", week[(s + s / 4 - s / 100 + s / 400 + shift[m - 1] + d) % 7], months[m - 1], d);
+    else
+        snprintf(out, 32, "%s %d, %d", months[m - 1], d, y);
+}
+
+/* A page of its own shows what a file would bring, before anything is added. */
+static void read_import(struct app *app)
+{
+    char path[560];
+    snprintf(path, sizeof path, "%s/%s", app->exchange, app->files[app->file].name);
+    import_free(&app->import);
+    app->undo = false;
+    struct import *m = &app->import;
+    bool ok = import_read(m, path, app->diary.folder, app->day_first);
+    int n = 0;
+    memset(app->lines, 0, sizeof app->lines);
+    if (!ok) {
+        snprintf(app->lines[n++], sizeof *app->lines, "Nothing here that this app can read.");
+        if (m->unread)
+            snprintf(app->lines[n], sizeof *app->lines, "%d lines without a date it knows", m->unread);
+    } else {
+        char first[32], last[32];
+        day_name(app, m->first, first);
+        day_name(app, m->last, last);
+        snprintf(app->lines[n++], sizeof *app->lines, "%d food%s " DOT_SIGN " %d activit%s", m->foods, m->foods == 1 ? "" : "s", m->activities,
+                 m->activities == 1 ? "y" : "ies");
+        snprintf(app->lines[n++], sizeof *app->lines, m->first == m->last ? "%s" : "%s to %s", first, last);
+        if (m->here)
+            snprintf(app->lines[n++], sizeof *app->lines, "%d in your diary already", m->here);
+        if (m->full)
+            snprintf(app->lines[n], sizeof *app->lines, "Too long: only a part was read");
+        else if (m->unread)
+            snprintf(app->lines[n], sizeof *app->lines, "%d line%s not understood", m->unread, m->unread == 1 ? "" : "s");
+    }
+    go(app, IMPORT);
+}
+
+void app_work(struct app *app)
+{
+    int work = app->work, count = app->import.count;
+    app->work = NO_WORK;
+    if (work == READ_FILE)
+        read_import(app);
+    else if (work == WRITE_FILES) {
+        int n = export_diary(app->diary.folder, app->exchange);
+        if (n < 0)
+            snprintf(app->said, sizeof app->said, "The card can't be written");
+        else
+            snprintf(app->said, sizeof app->said, "%d entr%s in the Calories folder", n, n == 1 ? "y" : "ies");
+        go(app, TRANSFER);
+    } else if (work == ADD_FILE || work == TAKE_BACK) {
+        bool ok = diary_apply(&app->diary, app->import.changes, count);
+        app->undo = work == ADD_FILE;
+        if (app->undo) /* after a failure too: some months can be done */
+            import_reverse(&app->import);
+        else
+            import_free(&app->import);
+        if (!ok)
+            snprintf(app->said, sizeof app->said, "The card can't be written");
+        else
+            snprintf(app->said, sizeof app->said, "%d entr%s %s", count, count == 1 ? "y" : "ies", app->undo ? "added" : "taken back");
+        app->sync_wanted = app->servers.count > 0;
+        go(app, TRANSFER);
+    }
+}
+
+bool app_got(struct app *app, const struct change *changes, int count)
+{
+    if (!is_list(app) || app->screen == RESULTS || app->work || app->down)
+        return false; /* an entry is being added or changed */
+    /* What they are is remembered by the next sync. */
+    app->failed = !diary_apply(&app->diary, changes, count);
+    app->sync_wanted = !app->failed;
+    float scroll = app->scroll;
+    int focus = app->focus;
+    go(app, app->screen);
+    app->focus = focus < app->row_count ? focus : app->row_count - 1;
+    list_rows(app);
+    scroll_to(app, scroll);
+    return true;
+}
+
 static void activate(struct app *app, int code, int64_t now)
 {
     switch (app->screen) {
@@ -384,7 +510,32 @@ static void activate(struct app *app, int code, int64_t now)
         case ADD: start_new(app, row.index); break;
         case ADD_MINE: start_new(app, -1); break;
         case SYNC_PAGE: go(app, SYNC); break;
-        case SYNC_NOW: case SERVER: app->sync_wanted = !app->syncing; break;
+        case SYNC_NOW: app->sync_wanted = !app->syncing; break;
+        case SERVER:
+            app->server = row.index;
+            go_row(app, MODES, MODE, (int)app->servers.at[row.index].mode);
+            break;
+        case MODE:
+            app->servers.at[app->server].mode = (enum sync_mode)row.index;
+            app->failed = !servers_save_modes(&app->servers, app->diary.folder);
+            app->sync_wanted = true;
+            break;
+        case TRANSFER_PAGE:
+            *app->said = '\0';
+            go(app, TRANSFER);
+            break;
+        case EXPORT: app->work = WRITE_FILES; break;
+        case UNDO: app->work = TAKE_BACK; break;
+        case IMPORT_FILE:
+            app->file = row.index;
+            app->day_first = -1;
+            app->work = READ_FILE;
+            break;
+        case DATES:
+            app->day_first = !app->import.day_first;
+            app->work = READ_FILE;
+            break;
+        case IMPORT_ADD: app->work = ADD_FILE; break;
         case MY_FOODS: app->failed = false; go(app, MINE); break;
         case HISTORY_DAY: show_day(app, app->days[row.index].day); break;
         case ENTRY: {
@@ -448,6 +599,12 @@ static void back(struct app *app)
     case HISTORY: show_day(app, app->today); break;
     case MINE: go_row(app, DAY, MY_FOODS, 0); break;
     case SYNC: go_row(app, DAY, SYNC_PAGE, 0); break;
+    case MODES: go_row(app, SYNC, SERVER, app->server); break;
+    case TRANSFER: go_row(app, DAY, TRANSFER_PAGE, 0); break;
+    case IMPORT:
+        import_free(&app->import);
+        go_row(app, TRANSFER, IMPORT_FILE, app->file);
+        break;
     }
 }
 
@@ -593,6 +750,8 @@ static void touch(struct app *app, char phase, int x, int y, int64_t now)
 
 void app_input(struct app *app, const char *message, int64_t now)
 {
+    if (app->work)
+        return;
     char phase;
     int a, b;
     if (sscanf(message, "w %d", &a) == 1) {
@@ -673,6 +832,7 @@ void app_init(struct app *app, const char *folder, const struct tm *now)
         snprintf(built_in, sizeof built_in, "%.420s/defaults/%s.fdb", folder, packs[i]);
         pack_open(&app->packs[i], built_in);
     }
+    snprintf(app->exchange, sizeof app->exchange, "%.420s/exchange", folder);
     servers_load(&app->servers, app->diary.folder);
     app->sync_wanted = app->servers.count > 0;
     app_clock(app, now);
@@ -696,20 +856,6 @@ static void commas(char *out, size_t size, int n)
     else snprintf(out, size, "%s%d", sign, n);
 }
 
-static void day_name(const struct app *app, int day, char out[32])
-{
-    static const char *const week[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    static const int shift[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-    int y = day / 10000, m = day / 100 % 100, d = day % 100, s = m < 3 ? y - 1 : y;
-    if (day == app->today)
-        snprintf(out, 32, "Today");
-    else if (y == app->today / 10000)
-        snprintf(out, 32, "%s, %s %d", week[(s + s / 4 - s / 100 + s / 400 + shift[m - 1] + d) % 7], months[m - 1], d);
-    else
-        snprintf(out, 32, "%s %d, %d", months[m - 1], d, y);
-}
-
 static void in_out(char out[80], struct totals sum)
 {
     char in[16], burned[16];
@@ -727,10 +873,12 @@ static void chevron(const struct canvas *c, int middle, uint32_t ink)
 static void server_state(const struct app *app, const struct server *s, char out[80])
 {
     static const char *const says[] = {
-        [SYNC_NEVER] = "Not sent yet", [SYNC_BUSY] = "Sending\033", [SYNC_DONE] = "Up to date", [SYNC_OFFLINE] = "Can't be reached",
-        [SYNC_REFUSED] = "Key or password refused", [SYNC_FAILED] = "Not everything was sent",
+        [SYNC_NEVER] = "Not sent yet", [SYNC_BUSY] = "Syncing\033", [SYNC_DONE] = "Up to date", [SYNC_OFFLINE] = "Can't be reached",
+        [SYNC_REFUSED] = "Key or password refused", [SYNC_FAILED] = "Not everything was synced",
         [SYNC_CARD] = "The card can't be written", [SYNC_SETTINGS] = "Check servers.ini"};
-    if (app->syncing && s->status != SYNC_SETTINGS)
+    if (s->mode == MODE_OFF)
+        snprintf(out, 80, "Off");
+    else if (app->syncing && s->status != SYNC_SETTINGS)
         snprintf(out, 80, "%s", says[SYNC_BUSY]);
     else if (s->status == SYNC_FAILED && s->code)
         snprintf(out, 80, "%s " DOT_SIGN " HTTP %d", says[SYNC_FAILED], s->code);
@@ -745,7 +893,7 @@ static void draw_row(const struct app *app, const struct canvas *c, int i)
     int y = look->bar_h + row->y - (int)app->scroll, x = look->text_x, end = 340, h = row->h, middle = y + h / 2;
     if (y >= HEIGHT || y + h <= look->bar_h)
         return;
-    bool selected = i == app->focus, held = i == app->touch && !app->dragged;
+    bool selected = i == app->focus && can_focus(row), held = i == app->touch && !app->dragged;
     uint32_t back = selected ? look->row : look->page, ink = selected ? look->row_ink : look->ink, soft = selected ? look->row_quiet : look->second;
     if (held)
         back = blend(back, ink, 52);
@@ -805,12 +953,12 @@ static void draw_row(const struct app *app, const struct canvas *c, int i)
             wrong = wrong || app->servers.at[j].status > SYNC_DONE;
         label(c, BODY, LEFT, x, y, 100, h, "Sync", ink);
         if (app->servers.count)
-            label(c, SMALL, RIGHT, x, y, 312 - x, h, app->syncing ? "Sending\033" : wrong ? "Not everything was sent" : "", soft);
+            label(c, SMALL, RIGHT, x, y, 312 - x, h, app->syncing ? "Syncing\033" : wrong ? "Not everything was synced" : "", soft);
         chevron(c, middle, ink);
         break;
     }
     case SYNC_NOW:
-        label(c, BODY, LEFT, x, y, 240, h, app->syncing ? "Sending\033" : "Sync Now", ink);
+        label(c, BODY, LEFT, x, y, 240, h, app->syncing ? "Syncing\033" : "Sync Now", ink);
         break;
     case SERVER: {
         const struct server *s = &app->servers.at[row->index];
@@ -822,8 +970,49 @@ static void draw_row(const struct app *app, const struct canvas *c, int i)
         label(c, SMALL, LEFT, x, y + h / 2 + 2, end - x, h / 2 - 6, text, soft);
         break;
     }
+    case MODE: {
+        static const char *const names[] = {"Send", "Send and Get", "Off"};
+        static const char *const about[] = {"What you log here goes there", "Also what is logged there, 14 days back", "Nothing goes either way"};
+        label(c, BODY, LEFT, x, y + 4, 250, h / 2, names[row->index], ink);
+        label(c, SMALL, LEFT, x, y + h / 2 + 2, 285, h / 2 - 6, about[row->index], soft);
+        if ((int)app->servers.at[app->server].mode == row->index) {
+            stroke(c, 316, middle, 322, middle + 6, 2, ink);
+            stroke(c, 322, middle + 6, 333, middle - 7, 2, ink);
+        }
+        break;
+    }
+    case TRANSFER_PAGE:
+        label(c, BODY, LEFT, x, y, 260, h, "Import & Export", ink);
+        chevron(c, middle, ink);
+        break;
+    case EXPORT:
+        label(c, BODY, LEFT, x, y + 4, end - x, h / 2, "Export Diary", ink);
+        label(c, SMALL, LEFT, x, y + h / 2 + 2, end - x, h / 2 - 6, *app->said ? app->said : "To the card's Calories folder", soft);
+        break;
+    case UNDO: label(c, BODY, LEFT, x, y, 260, h, "Undo Import", ink); break;
+    case HEADING: label(c, SMALL, LEFT, x, y + 8, 260, 24, "Import", look->quiet); break;
+    case IMPORT_FILE: {
+        const struct import_file *file = &app->files[row->index];
+        plain_text(text, sizeof text, file->name);
+        label(c, BODY, LEFT, x, y + 4, 312 - x, h / 2, text, ink);
+        snprintf(text, sizeof text, file->size < 1048576 ? "%ld KB" : "%ld MB", file->size < 1048576 ? (file->size + 1023) / 1024 : file->size / 1048576);
+        label(c, SMALL, LEFT, x, y + h / 2 + 2, 240, h / 2 - 6, text, soft);
+        chevron(c, middle, ink);
+        break;
+    }
+    case DATES:
+        label(c, BODY, LEFT, x, y, 200, h, "1/2 is", ink);
+        label(c, BODY, RIGHT, x, y, end - x, h, app->import.day_first ? "1 February" : "January 2", soft);
+        break;
+    case IMPORT_ADD:
+        commas(number, sizeof number, app->import.count);
+        snprintf(text, sizeof text, "Add %s to Diary", number);
+        stroke(c, x + 1, middle, x + 13, middle, 2, ink);
+        stroke(c, x + 7, middle - 6, x + 7, middle + 6, 2, ink);
+        label(c, BODY, LEFT, x + 24, y, 280, h, text, ink);
+        break;
     case NOTE:
-        label(c, SMALL, LEFT, x, y, end - x, h, app->screen == SYNC ? notes[row->index] : "What you add is remembered here.", look->quiet);
+        label(c, SMALL, LEFT, x, y, end - x, h, note_text(app, row->index), app->screen == IMPORT ? look->ink : look->quiet);
         break;
     case NEW_NAME: {
         char name[NAME_SIZE];
@@ -1038,13 +1227,19 @@ void app_draw(const struct app *app, uint32_t *pixels, unsigned stride, int64_t 
     case KIND: snprintf(title, sizeof title, "Add to %s", where); break;
     case RESULTS: snprintf(title, sizeof title, "Results"); break;
     case HISTORY: snprintf(title, sizeof title, "History"); break;
+    case MODES: snprintf(title, sizeof title, "%s", server_title(app->servers.at[app->server].type)); break;
+    case TRANSFER: snprintf(title, sizeof title, "Import & Export"); break;
+    case IMPORT: snprintf(title, sizeof title, "Import"); break;
     case SYNC: snprintf(title, sizeof title, "Sync"); break;
     case MINE: snprintf(title, sizeof title, "My Foods"); break;
     default: snprintf(title, sizeof title, "%s " DOT_SIGN " %s", where, kind); break;
     }
+    static const char *const works[] = {"", "Reading\033", "Adding\033", "Taking Back\033", "Writing\033"};
+    if (app->work)
+        snprintf(title, sizeof title, "%s", works[app->work]);
     /* What failed is in the title, always in sight. */
     bool unread = (app->screen == DAY && app->diary.locked) || (app->screen == MINE && app->foods.locked);
-    if (is_list(app) && (unread || (app->failed && app->screen != HISTORY && app->screen != SYNC))) {
+    if (is_list(app) && (unread || (app->failed && (app->screen == DAY || app->screen == MINE || app->screen == MODES)))) {
         size_t n = strlen(title);
         snprintf(title + n, sizeof title - n, " " DOT_SIGN " %s", unread ? "Not Loaded" : "Not Saved");
     }

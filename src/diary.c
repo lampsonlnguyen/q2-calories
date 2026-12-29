@@ -2,6 +2,7 @@
 #include "diary.h"
 #include "files.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -215,4 +216,132 @@ int diary_days(const char *folder, struct totals *days, int limit)
     }
     qsort(days, (size_t)count, sizeof *days, newest_first);
     return count;
+}
+
+uint64_t hash_long(const char *text)
+{
+    uint64_t hash = 0xcbf29ce484222325u;
+    for (; *text; ++text)
+        hash = (hash ^ (unsigned char)*text) * 0x100000001b3u;
+    return hash;
+}
+
+static uint32_t hash_text(uint32_t hash, const char *text)
+{
+    do
+        hash = (hash ^ (unsigned char)*text) * 16777619u;
+    while (*text++);
+    return hash;
+}
+
+uint32_t entry_hash(const struct entry *e)
+{
+    int numbers[] = {e->day, e->part * 2 + e->out, e->cal};
+    uint32_t hash = 0x811c9dc5u;
+    for (int i = 0; i < 3; ++i) {
+        char text[16];
+        snprintf(text, sizeof text, "%d", numbers[i]);
+        hash = hash_text(hash, text);
+    }
+    return hash_text(hash, e->name);
+}
+
+struct entry *diary_find(struct diary *d, const char *id)
+{
+    for (int i = 0; i < d->count; ++i)
+        if (!strcmp(d->entries[i].id, id))
+            return &d->entries[i];
+    return NULL;
+}
+
+void entry_name(char out[NAME_SIZE], const char *text)
+{
+    size_t n = 0;
+    for (; *text && n < NAME_SIZE - 1; ++text) {
+        bool blank = (unsigned char)*text <= ' ' || *text == 127;
+        if (!blank)
+            out[n++] = *text;
+        else if (n && out[n - 1] != ' ')
+            out[n++] = ' ';
+    }
+    if ((*text & 0xc0) == 0x80) { /* cut inside a letter */
+        while (n && (out[n - 1] & 0xc0) == 0x80)
+            --n;
+        n -= n > 0;
+    }
+    while (n && out[n - 1] == ' ')
+        --n;
+    out[n] = '\0';
+}
+
+int meal_part(const char *meal, int hour)
+{
+    static const struct { const char *word; int part; } words[] = {
+        {"breakfast", 0}, {"morning", 0}, {"brunch", 0}, {"petit", 0}, {"afternoon", 1}, {"lunch", 1}, {"noon", 1}, {"midday", 1},
+        {"dinner", 2}, {"supper", 2}, {"evening", 2}, {"night", 2}};
+    char plain[80];
+    plain_text(plain, sizeof plain, meal);
+    for (char *c = plain; *c; ++c)
+        *c = (char)tolower((unsigned char)*c);
+    for (size_t i = 0; i < sizeof words / sizeof *words; ++i)
+        if (strstr(plain, words[i].word))
+            return words[i].part;
+    return hour < 0 ? -1 : hour < 11 ? 0 : hour < 16 ? 1 : 2;
+}
+
+static bool apply_month(struct diary *d, const struct change *changes, int count, int month)
+{
+    bool changed = false;
+    diary_open(d, month * 100 + 1);
+    for (int i = 0; i < count; ++i) {
+        const struct change *c = &changes[i];
+        if (c->entry.day / 100 != month)
+            continue;
+        struct entry *there = diary_find(d, c->entry.id);
+        if (c->what == ENTRY_NEW) {
+            if (there)
+                continue;
+            if (d->count == ENTRY_LIMIT || d->locked)
+                return false;
+            d->entries[d->count++] = c->entry;
+        } else {
+            if (!there || entry_hash(there) != c->was)
+                continue;
+            if (c->what == ENTRY_SET)
+                *there = c->entry;
+            else {
+                memmove(there, there + 1, (size_t)(d->entries + d->count - there - 1) * sizeof *there);
+                --d->count;
+            }
+        }
+        changed = true;
+    }
+    return !changed || save(d);
+}
+
+bool diary_apply(struct diary *open, const struct change *changes, int count)
+{
+    struct diary *other = calloc(1, sizeof *other);
+    bool ok = other != NULL;
+    if (other)
+        snprintf(other->folder, sizeof other->folder, "%s", open->folder);
+    for (int last = 0; ok;) {
+        int month = 0;
+        for (int i = 0; i < count; ++i) {
+            int m = changes[i].entry.day / 100;
+            if (m > last && (!month || m < month))
+                month = m;
+        }
+        if (!month)
+            break;
+        struct diary *d = month == open->month ? open : other;
+        ok = apply_month(d, changes, count, month);
+        if (!ok) { /* as it is on the card */
+            d->month = 0;
+            diary_open(d, month * 100 + 1);
+        }
+        last = month;
+    }
+    free(other);
+    return ok;
 }
