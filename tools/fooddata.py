@@ -19,7 +19,8 @@ FDC = "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_"
 URLS = {
     "survey.zip": FDC + "survey_food_csv_2024-10-31.zip",
     "legacy.zip": FDC + "sr_legacy_food_csv_2018-04.zip",
-    "foundation.zip": FDC + "foundation_food_csv_2026-10-29.zip",
+    # The one of October 2026 has no food.csv.
+    "foundation.zip": FDC + "foundation_food_csv_2025-12-18.zip",
     "branded.zip": FDC + "branded_food_csv_2026-10-29.zip",
     "cnf.zip": "https://www.canada.ca/content/dam/hc-sc/migration/hc-sc/fn-an/alt_formats/zip/nutrition/fiche-nutri-data/cnf-fcen-csv.zip",
     "cofid.xlsx": "https://assets.publishing.service.gov.uk/media/60538b91e90e07527df82ae4/McCance_Widdowsons_Composition_of_Foods_Integrated_Dataset_2021..xlsx",
@@ -122,7 +123,7 @@ NOISE = re.compile(r", (broilers or fryers|all classes|commercially prepared|com
 
 def tidy(name):
     name = NOISE.sub("", re.sub(r"\s*\((?:includes|formerly)[^)]*\)", "", name, flags=re.I))
-    return ascii_name(NOISE.sub("", name))
+    return re.sub(r"(,\s*)+", ", ", ascii_name(NOISE.sub("", name)))
 
 
 def usda(path, kind, penalty):
@@ -132,12 +133,13 @@ def usda(path, kind, penalty):
         units = {}
         if any(n.endswith("measure_unit.csv") for n in archive.namelist()):
             units = {row["id"]: row["name"] for row in member(archive, "measure_unit.csv")}
-        portions = defaultdict(list)
+        portions, typical = defaultdict(list), {}
         for row in member(archive, "food_portion.csv"):
             weight = number(row["gram_weight"])
             text = row["portion_description"]
             if not text or "not specified" in text.lower():
-                if text:
+                if text: # the survey's own guess of how much that is
+                    typical[row["fdc_id"]] = weight
                     continue
                 unit = units.get(row["measure_unit_id"], "")
                 amount = number(row["amount"])
@@ -148,9 +150,17 @@ def usda(path, kind, penalty):
         name = tidy(name)
         if food not in cal or not name or len(name) > NAME:
             continue
-        _, text, weight = min(portions[food], default=(0, "", 100), key=lambda p: p[0])
+        choice = sorted(portions[food], key=lambda p: p[0])
+        if typical.get(food): # not "1 tiny shrimp", though it is the first
+            choice.sort(key=lambda p: max(p[2] / typical[food], typical[food] / p[2]))
+        else: # nor a cup of oil
+            choice.sort(key=lambda p: not 15 <= cal[food] * p[2] / 100 <= 900)
+        _, text, weight = choice[0] if choice else (0, "", 100)
         serving = portion(text, weight) if text else "100 g"
         yield penalty + len(name), name, cal[food] * weight / 100, serving, USDA
+
+
+UNITS = [(re.compile(rf"\b{wrong}\b"), right) for wrong, right in (("onz", "oz"), ("oza", "fl oz"), ("grm", "g"), ("mlt", "ml"), ("tbs", "tbsp"), ("pcs", "pieces"))]
 
 
 def usda_brands(path):
@@ -176,8 +186,10 @@ def usda_brands(path):
         times[name.lower()] += 1
         if size and size <= 2000 and unit in ("g", "grm", "gm", "ml", "mlt"):
             unit = "ml" if unit.startswith("ml") else "g"
-            text = title(ascii_name(household)).lower()
-            full = f"{text}, {grams(size)} {unit}"
+            text = ascii_name(household).lower()
+            for wrong, right in UNITS:
+                text = wrong.sub(right, text)
+            full = text if re.search(r"\d ?(g|gram|grams|ml)\b", text) else f"{text}, {grams(size)} {unit}"
             serving = full if text and len(full) <= SERVING else f"{grams(size)} {unit}"
         else:
             size, serving = 100, "100 g"
@@ -188,7 +200,7 @@ def usda_brands(path):
 
 def branded(name, brand):
     name, brand = title(ascii_name(name)), title(ascii_name(brand.split(",")[0]))
-    if brand and brand.lower() not in name.lower():
+    if brand.lower() not in ("", "n/a", "na", "none", "unbranded", "not a branded item") and brand.lower() not in name.lower():
         brand = re.sub(r"(,? (Inc|LLC|Ltd|Co|Corp|Corporation|Company)\.?)+$", "", brand, flags=re.I)
         name = f"{shorten(name, NAME - len(brand) - 2)}, {brand}" if len(brand) <= 24 else name
     return shorten(name, NAME)
@@ -287,13 +299,9 @@ def download(work):
 
 
 def enough(name, foods, least):
-    try: # DEBUG
-        foods = list(foods)
-    except Exception as error:
-        import traceback
-        print("DEBUG", name, traceback.format_exc())
-        return []
+    foods = list(foods)
     print(f"{name}: {len(foods)}", flush=True)
+    assert len(foods) >= least, f"{name}: the source has changed"
     return foods
 
 
@@ -310,21 +318,6 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     download(work)
-    for name in URLS: # DEBUG
-        if name.endswith(".zip"):
-            z = zipfile.ZipFile(work / name)
-            for n in z.namelist():
-                if n.endswith((".csv", ".CSV")) and any(k in n.lower() for k in ("food.csv", "nutrient.csv", "portion", "food name", "nutrient amount", "measure", "conversion", "branded")):
-                    with z.open(n) as f:
-                        print("DEBUG", name, n, f.readline()[:300], f.readline()[:200])
-                else:
-                    print("DEBUG", name, n)
-    import openpyxl, xlrd
-    for s in openpyxl.load_workbook(work / "cofid.xlsx", read_only=True):
-        rows = s.iter_rows(values_only=True)
-        print("DEBUG", s.title, [next(rows, None) for _ in range(4)].__repr__()[:900])
-    x = xlrd.open_workbook(work / "ciqual.xls").sheet_by_index(0)
-    print("DEBUG", x.name, x.row_values(0)[:16], x.row_values(5)[:16], flush=True)
     write(out / "foods.fdb",
           enough("USDA survey foods", usda(work / "survey.zip", "survey_fndds_food", 0), 3000)
           + enough("USDA Foundation Foods", usda(work / "foundation.zip", "foundation_food", 8), 100)
