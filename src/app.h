@@ -3,13 +3,14 @@
 #define CALORIES_APP_H
 #include "diary.h"
 #include "draw.h"
+#include "packs.h"
 #include <time.h>
 
-enum screen { DAY, KIND, NAME, VALUE, HISTORY, MINE };
-enum { SUGGESTIONS = 4, KEYS = 12, ROW_LIMIT = ENTRY_LIMIT + 16, DAY_LIMIT = 4000 };
+enum screen { DAY, KIND, NAME, RESULTS, VALUE, HISTORY, MINE };
+enum { SUGGESTIONS = 4, RESULT_LIMIT = 60, KEYS = 12, ROW_LIMIT = ENTRY_LIMIT + 16, DAY_LIMIT = 4000 };
 
 struct row {
-    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NOTE } type;
+    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NEW_NAME, RESULT, NOTE } type;
     int index; /* of the part, entry, day or food */
     int y, h;
 };
@@ -34,9 +35,11 @@ struct app {
     struct typing typing;
     bool digits;
     int64_t typed_at;
-    struct match found[SUGGESTIONS];
+    struct match found[RESULT_LIMIT + 1]; /* all that was found; the last one has no food when what was typed can be a new name */
     int found_count;
-    char name[NAME_SIZE], hint[64];
+    struct food stored[RESULT_LIMIT];     /* the ones that are from the card's databases */
+    int chosen;                           /* the row of the page of results that was opened, -1 for a box */
+    char name[NAME_SIZE], hint[96];
     float cal; /* where the ruler is */
 
     /* Input */
@@ -51,6 +54,7 @@ struct app {
     int day_count;
     struct foods foods;
     struct diary diary;
+    struct pack packs[PACKS]; /* the generic foods, then the brands */
 };
 
 /* folder: the app's own */

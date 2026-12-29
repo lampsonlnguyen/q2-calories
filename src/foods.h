@@ -4,10 +4,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-enum { NAME_SIZE = 40, SERVING_SIZE = 28, BUILT_IN_LIMIT = 700, MINE_LIMIT = 500, PRESS_LIMIT = 96, CAL_LIMIT = 9999 };
+enum { NAME_SIZE = 56, SERVING_SIZE = 28, BUILT_IN_LIMIT = 700, MINE_LIMIT = 500, PRESS_LIMIT = 96, CAL_LIMIT = 9999 };
 
 struct food {
     bool out; /* an activity: burns calories */
+    unsigned char source; /* of packs.h; 0 for the app's own list and the owner's */
     int cal;
     char name[NAME_SIZE], serving[SERVING_SIZE];
 };
@@ -45,7 +46,12 @@ void foods_forget(struct foods *f, int index);
 
 /* What was typed as multi-tap has it, with a capital for each word. */
 void typing_text(const struct typing *t, char out[NAME_SIZE]);
+/* The presses as predictive text reads them, a code each; how many. The code of a lower-case letter, a digit or a sign. */
+int typing_keys(const struct typing *t, char out[PRESS_LIMIT + 2]);
+char typing_key(char c);
 /* The letters a key turns through. */
 const char *typing_letters(char key);
+/* How the presses can be read as this name; BY_GUESS when neither reading is in it. */
+void foods_reading(const struct typing *t, const char *name, struct match *match);
 int foods_match(const struct foods *f, const struct typing *t, bool out, struct match *found, int limit);
 #endif

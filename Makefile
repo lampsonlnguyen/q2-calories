@@ -4,10 +4,11 @@ Q2_LD ?= ld.lld
 CFLAGS ?= -O2 -Wall -Wextra -Werror
 Q2_FLAGS = --target=mipsel-linux-gnu --sysroot="$(SYSROOT)" -march=mips32r2 -mabi=32 -mfp64 -mnan=2008 -mabs=2008 \
 	-fno-math-errno -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections
-SHARED = src/app.c src/draw.c src/foods.c src/diary.c src/files.c src/look.c
+SHARED = src/app.c src/draw.c src/foods.c src/packs.c src/diary.c src/files.c src/look.c
 OBJECTS = $(patsubst src/%.c,build/q2/%.o,$(SHARED) src/platform_q2.c src/crt-q2.c)
 CARD = dist/.calories
-FILES = $(addprefix $(CARD)/,q2-calories q2app defaults/foods.tsv icon.png icon-40.png pane.png LICENSE)
+DATA = defaults/foods.fdb defaults/brands.fdb defaults/openfoodfacts.fdb
+FILES = $(addprefix $(CARD)/,q2-calories q2app DATA-SOURCES.txt $(DATA) defaults/foods.tsv icon.png icon-40.png pane.png LICENSE)
 
 all: dist/q2-calories.zip
 
@@ -32,21 +33,34 @@ $(CARD)/%: %
 dist/q2-calories.zip: $(FILES)
 	cd dist && rm -f q2-calories.zip && zip -q q2-calories.zip $(patsubst dist/%,%,$(FILES))
 
+# Downloads about 1.5 GB; needs openpyxl and xlrd
+$(DATA) &: tools/fooddata.py
+	python3 tools/fooddata.py build/fooddata defaults
+
+build/sample/foods.fdb: tools/fooddata.py
+	mkdir -p $(@D)
+	python3 tools/fooddata.py --sample $(@D)
+
 build/check: tests/check.c $(SHARED) $(wildcard src/*.h) Makefile
 	mkdir -p $(@D)
 	$(CC) $(CFLAGS) -std=gnu11 -Isrc -o $@ tests/check.c $(SHARED) -lm
 
-check: build/check
+# What the databases answer to typed keys, and how fast
+build/query: tests/query.c src/foods.c src/packs.c src/files.c $(wildcard src/*.h)
+	mkdir -p $(@D)
+	$(CC) $(CFLAGS) -std=gnu11 -Isrc -o $@ $(filter %.c,$^)
+
+check: build/check build/sample/foods.fdb
 	python3 tools/foods.py defaults/foods.tsv
-	./build/check defaults/foods.tsv
+	./build/check defaults/foods.tsv build/sample
 
 # The README's pictures, drawn by the app itself
-screenshots: build/check
+screenshots: build/check build/sample/foods.fdb
 	mkdir -p build/pictures docs/screenshots
-	./build/check defaults/foods.tsv build/pictures
+	./build/check defaults/foods.tsv build/sample build/pictures
 	python3 tools/screenshots.py build/pictures docs/screenshots
 
 clean:
-	rm -rf build dist
+	rm -rf build dist $(DATA)
 
 .PHONY: all check clean screenshots

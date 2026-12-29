@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Drives the app as Q2 Pod does, with its messages, on a folder of its own. With a second argument it leaves pictures there. */
+ * Drives the app as Q2 Pod does, with its messages, on a folder of its own. With a third argument it leaves pictures there. */
 #include "app.h"
 #include "files.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -281,6 +282,68 @@ static void check_flow(void)
     app.quit = false;
 }
 
+/* The place of a name in what was found, or -1 */
+static int place(const char *name)
+{
+    for (int i = 0; i < app.found_count; ++i)
+        if (app.found[i].food && !strcmp(app.found[i].food->name, name)) return i;
+    return -1;
+}
+
+static void check_packs(const char *sample)
+{
+    open_name(false), typed_new(), keys("542"); /* jic */
+    CHECK(place("Jicama, raw") == 0 && place("Jicama Wraps, Trader Joe's") > 0);
+    CHECK(app.found_count > 30 && !app.found[app.found_count - 1].food);
+    picture("name-more");
+    tap(200, 125); /* More */
+    CHECK(app.screen == RESULTS && app.rows[0].type == NEW_NAME && app.rows[1].type == RESULT);
+    app.focus = 1;
+    picture("results");
+    wheel(1);
+    int focus = app.focus;
+    centre();
+    CHECK(app.screen == VALUE && !strncmp(app.name, "Jicama", 6));
+    back();
+    CHECK(app.screen == RESULTS && app.focus == focus);
+    app.focus = 1, centre();
+    CHECK(app.cal == 46 && strstr(app.hint, "1 cup, 120 g") && strstr(app.hint, "USDA"));
+    picture("value-pack");
+    back(), back();
+    CHECK(app.screen == NAME);
+    typed_new(), letters("hao hao"); /* a later word, spelled out, from Open Food Facts */
+    CHECK(place("Mi Hao Hao, Acecook") == 0);
+    typed_new(), letters("honey nut");
+    CHECK(place("Honey Nut Cheerios") == 0 && app.found_count == 2); /* the same one is not there twice */
+    typed_new(), keys("5422262"); /* jicaama */
+    CHECK(place("Jicama, raw") >= 0);
+    typed_new(), keys("226262"); /* the app's own list is before the databases */
+    CHECK(place("Banana") == 0 && place("Bananas, raw") > 0);
+    open_name(true), typed_new(), keys("542");
+    CHECK(place("Jicama, raw") < 0);
+    /* Damaged files are refused or do no harm. */
+    char path[512];
+    static char whole[65536];
+    snprintf(path, sizeof path, "%s/foods.fdb", sample);
+    FILE *file = fopen(path, "rb");
+    size_t size = file ? fread(whole, 1, sizeof whole, file) : 0;
+    CHECK(size > 100 && size < sizeof whole && !fclose(file));
+    snprintf(path, sizeof path, "%s/damaged.fdb", folder);
+    unsigned seed = 3;
+    for (int i = 0; i < 400; ++i) {
+        static char bad[65536];
+        memcpy(bad, whole, size);
+        for (int j = 0; j < 40; ++j) seed = seed * 1103515245 + 12345, bad[24 + (seed >> 8) % (size - 24)] = (char)(seed >> 20);
+        CHECK((file = fopen(path, "wb")) && fwrite(bad, 1, i ? size : size / 2, file) && !fclose(file));
+        struct pack pack;
+        static struct food found[RESULT_LIMIT];
+        CHECK(pack_open(&pack, path) == !!i);
+        pack_search(&pack, &app.typing, i % 8 == 0, found, RESULT_LIMIT);
+        if (i) close(pack.fd);
+    }
+    while (app.screen != DAY) back();
+}
+
 static void check_history(void)
 {
     put("userdata/log-2026-11.tsv", "# mine\n2026-11-30\tnoon\tin\t700\tPhở Bò\n2026-11-02\tnoon\tin\t1\tTea\nnot a line\n");
@@ -349,7 +412,7 @@ static void check_failures(void)
         if (i % 50 == 0) picture(NULL);
         app.quit = false;
         CHECK(app.cal >= 0 && app.cal <= CAL_LIMIT && app.scroll >= 0);
-        CHECK(app.focus >= 0 && app.focus < (app.screen == KIND ? 2 : app.screen == NAME ? app.found_count + KEYS : app.screen == VALUE ? 1 : app.row_count));
+        CHECK(app.focus >= 0 && app.focus < (app.screen == KIND ? 2 : app.screen == NAME ? (app.found_count < SUGGESTIONS ? app.found_count : SUGGESTIONS) + KEYS : app.screen == VALUE ? 1 : app.row_count));
     }
 }
 
@@ -374,8 +437,8 @@ static void check_themes(void)
 
 int main(int argc, char **argv)
 {
-    CHECK(argc > 1);
-    pictures = argc > 2 ? argv[2] : NULL;
+    CHECK(argc > 2);
+    pictures = argc > 3 ? argv[3] : NULL;
     snprintf(folder, sizeof folder, "/tmp/q2-calories-check.XXXXXX");
     CHECK(mkdtemp(folder));
     char path[512];
@@ -386,10 +449,20 @@ int main(int argc, char **argv)
     CHECK(ok && *foods);
     put("defaults/foods.tsv", foods);
     free(foods);
+    static const char *const packs[] = {"foods", "brands", "openfoodfacts"};
+    for (int i = 0; i < 3; ++i) {
+        char from[PATH_MAX + 32], whole[PATH_MAX];
+        CHECK(realpath(argv[2], whole));
+        snprintf(from, sizeof from, "%s/%s.fdb", whole, packs[i]);
+        snprintf(path, sizeof path, "%s/defaults/%s.fdb", folder, packs[i]);
+        CHECK(!symlink(from, path));
+    }
     app_init(&app, folder, &today);
+    CHECK(app.packs[0].count == 84 && app.packs[1].count == 2 && app.packs[2].count == 2);
     CHECK(app.foods.built_in_count > 300 && !app.foods.locked && app.day == 20261229);
     check_typing();
     check_flow();
+    check_packs(argv[2]);
     check_history();
     check_themes();
     check_failures();

@@ -18,7 +18,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld make gcc python3 zip unzip file squashfs-tools curl binutils
+          sudo apt-get install -y clang lld make gcc python3 zip unzip file squashfs-tools curl binutils python3-openpyxl python3-xlrd
       - name: Test, with sanitizers too
         run: |
           make check CFLAGS="-O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all"
@@ -32,12 +32,21 @@ jobs:
       - name: Prepare Q2 sysroot
         if: steps.sysroot.outputs.cache-hit != 'true'
         run: sh tools/sysroot.sh "$HOME/.cache/q2/sysroot"
+      # Open Food Facts changes daily: a new copy comes with a change of the converter, or when the cache is cleared.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: defaults/*.fdb
+          key: q2-fooddata-${{ hashFiles('tools/fooddata.py') }}
       - name: Build
-        run: make
+        run: |
+          make
+          make build/query
+          ls -l defaults dist
+          ./build/query defaults 742623 24425367 226253 2673 74746 6266672 63727 28654 786639 24262 5486 22626 227262 28822466 5642
       - name: Verify install package
         run: |
           unzip -t dist/q2-calories.zip
-          test "$(unzip -Z1 dist/q2-calories.zip | sort)" = "$(printf '.calories/%s\n' LICENSE defaults/foods.tsv icon-40.png icon.png pane.png q2-calories q2app | sort)"
+          test "$(unzip -Z1 dist/q2-calories.zip | sort)" = "$(printf '.calories/%s\n' DATA-SOURCES.txt LICENSE defaults/brands.fdb defaults/foods.fdb defaults/foods.tsv defaults/openfoodfacts.fdb icon-40.png icon.png pane.png q2-calories q2app | sort)"
           file dist/.calories/q2-calories | grep -E 'ELF 32-bit LSB.*MIPS'
           readelf -d -W dist/.calories/q2-calories
           readelf --dyn-syms -W dist/.calories/q2-calories | tee symbols | grep __stack_chk_fail
