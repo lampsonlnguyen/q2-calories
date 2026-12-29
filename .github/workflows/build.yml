@@ -1,0 +1,73 @@
+name: Build and release q2-calories
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld make gcc python3 zip unzip file squashfs-tools curl binutils
+      - name: Test, with sanitizers too
+        run: |
+          make check CFLAGS="-O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all"
+          rm -r build
+          make check
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sysroot
+        with:
+          path: ~/.cache/q2/sysroot
+          key: q2-sysroot-${{ runner.os }}-${{ hashFiles('tools/sysroot.sh') }}
+      - name: Prepare Q2 sysroot
+        if: steps.sysroot.outputs.cache-hit != 'true'
+        run: sh tools/sysroot.sh "$HOME/.cache/q2/sysroot"
+      - name: Build
+        run: make
+      - name: Verify install package
+        run: |
+          unzip -t dist/q2-calories.zip
+          test "$(unzip -Z1 dist/q2-calories.zip | sort)" = "$(printf '.calories/%s\n' LICENSE defaults/foods.tsv icon-40.png icon.png pane.png q2-calories q2app | sort)"
+          file dist/.calories/q2-calories | grep -E 'ELF 32-bit LSB.*MIPS'
+          readelf -d -W dist/.calories/q2-calories
+          readelf --dyn-syms -W dist/.calories/q2-calories | tee symbols | grep __stack_chk_fail
+          grep -w _IO_stdin_used symbols | grep -vw UND # only glibc looks for it: see crt-q2.c
+          # The Q2 has glibc 2.28.
+          ! grep -oE 'GLIBC_2\.[0-9]+' symbols | sort -uV | awk -F. '$2 > 28' | grep .
+          git clone -q --depth 1 https://github.com/DiamondBond/q2-pod "$RUNNER_TEMP/q2-pod"
+          python3 "$RUNNER_TEMP/q2-pod/tools/check_app.py" q2-calories dist/q2-calories.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: q2-calories-card-app
+          path: dist/q2-calories.zip
+          if-no-files-found: error
+
+  # Only a version tag publishes: the App Store offers the latest release to every player.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: q2-calories-card-app
+          path: dist
+      - name: Publish release ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" dist/q2-calories.zip --verify-tag --generate-notes --title "Calories $GITHUB_REF_NAME"

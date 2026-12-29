@@ -1,0 +1,64 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#ifndef CALORIES_APP_H
+#define CALORIES_APP_H
+#include "diary.h"
+#include "draw.h"
+#include <time.h>
+
+enum screen { DAY, KIND, NAME, VALUE, HISTORY, MINE };
+enum { SUGGESTIONS = 4, KEYS = 12, ROW_LIMIT = ENTRY_LIMIT + 16, DAY_LIMIT = 4000 };
+
+struct row {
+    enum { SUMMARY, SECTION, ENTRY, ADD, MY_FOODS, HISTORY_DAY, MY_FOOD, ADD_MINE, NOTE } type;
+    int index; /* of the part, entry, day or food */
+    int y, h;
+};
+
+struct app {
+    Look look;
+    enum screen screen;
+    bool quit, still; /* still: Q2 Pod's Reduce Motion */
+    bool failed;      /* the last change was not saved */
+    int today, day;   /* 20261229: now, and the day that is shown */
+    int hour;
+
+    /* Lists: their rows, and how far they are scrolled. */
+    struct row rows[ROW_LIMIT];
+    int row_count, focus, height;
+    float scroll;
+
+    /* What is being added, or changed. */
+    int part;   /* -1: one of My Foods, not an entry */
+    int change; /* the entry, or the food of My Foods; -1 for a new one */
+    bool out, sure; /* sure: Delete was pressed once */
+    struct typing typing;
+    bool digits;
+    int64_t typed_at;
+    struct match found[SUGGESTIONS];
+    int found_count;
+    char name[NAME_SIZE], hint[64];
+    float cal; /* where the ruler is */
+
+    /* Input */
+    int wheel, wheel_units, run;
+    int64_t wheel_at, run_at;
+    int touch, touch_x, touch_y, last_x, last_y; /* touch: the button or row under it, -1 for none */
+    bool dragged, down;
+    int64_t moved_at, ticked_at;
+    float speed; /* of what a finger has thrown, in pixels a millisecond */
+
+    struct totals days[DAY_LIMIT];
+    int day_count;
+    struct foods foods;
+    struct diary diary;
+};
+
+/* folder: the app's own */
+void app_init(struct app *app, const char *folder, const struct tm *now);
+void app_config(struct app *app, const char *config, const char *card, int minute);
+void app_clock(struct app *app, const struct tm *now);
+void app_input(struct app *app, const char *message, int64_t now);
+/* Moves what moves by itself. How long the picture then stays as it is, in ms; -1 for good. */
+int app_tick(struct app *app, int64_t now);
+void app_draw(const struct app *app, uint32_t *pixels, unsigned stride, int64_t now);
+#endif

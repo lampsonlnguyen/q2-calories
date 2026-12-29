@@ -1,0 +1,366 @@
+# The foods and activities that Calories suggests: in or out, name, calories, serving (separated by tabs).
+# Typical values, rounded. The commonest come first. Your own go in userdata/foods.tsv, which updates leave alone.
+in	Coffee	2	1 cup, black
+in	Rice	205	1 cup cooked
+in	Eggs	155	2 large, boiled
+in	Chicken Breast	165	100 g cooked
+in	Banana	105	1 medium
+in	Apple	95	1 medium
+in	Milk	150	1 cup whole
+in	Bread	80	1 slice
+in	Salad	150	1 bowl, light dressing
+in	Pizza	285	1 slice
+in	Burger	540	1 with cheese
+in	Sandwich	350	1 whole
+in	Yogurt	150	1 cup plain
+in	Oatmeal	160	1 cup cooked
+in	Pasta	220	1 cup cooked
+in	Pho	450	1 bowl
+in	Banh Mi	500	1 sandwich
+in	Orange	60	1 medium
+in	Tea	2	1 cup, plain
+in	Soda	140	1 can, 355 ml
+in	Beer	150	1 can, 355 ml
+in	Steak	460	225 g sirloin
+in	Salmon	205	100 g cooked
+in	Avocado	240	1 medium
+in	Potato	160	1 medium, baked
+in	French Fries	365	1 medium
+in	Chocolate	155	28 g dark
+in	Cookie	80	1 small
+in	Ice Cream	210	2/3 cup
+in	Protein Shake	160	1 scoop with milk
+in	Latte	190	1 medium, whole milk
+in	Iced Coffee	80	1 medium, with milk
+in	Vietnamese Iced Coffee	180	1 glass, condensed milk
+in	Cappuccino	120	1 medium
+in	Americano	10	1 medium
+in	Espresso	3	1 shot
+in	Mocha	350	1 medium
+in	Matcha Latte	240	1 medium
+in	Milk Tea	280	1 medium
+in	Boba Tea	400	1 large, with pearls
+in	Green Tea	2	1 cup
+in	Iced Tea	90	1 can, sweet
+in	Hot Chocolate	190	1 cup
+in	Orange Juice	110	1 cup
+in	Apple Juice	115	1 cup
+in	Lemonade	100	1 cup
+in	Coconut Water	45	1 cup
+in	Smoothie	250	1 medium
+in	Diet Soda	0	1 can
+in	Coke	140	1 can, 355 ml
+in	Energy Drink	110	1 can, 250 ml
+in	Sports Drink	140	1 bottle, 590 ml
+in	Water	0	1 glass
+in	Sparkling Water	0	1 can
+in	Almond Milk	40	1 cup unsweetened
+in	Oat Milk	120	1 cup
+in	Soy Milk	100	1 cup
+in	Skim Milk	85	1 cup
+in	Kombucha	60	1 bottle
+in	Sugarcane Juice	180	1 glass
+in	Red Wine	125	1 glass, 150 ml
+in	White Wine	120	1 glass, 150 ml
+in	Light Beer	100	1 can
+in	Whiskey	105	1 shot, 45 ml
+in	Vodka	97	1 shot, 45 ml
+in	Cocktail	200	1 glass
+in	Margarita	275	1 glass
+in	Soju	65	1 shot, 50 ml
+in	Sake	230	180 ml
+in	Scrambled Eggs	200	2 eggs with butter
+in	Fried Egg	90	1 large
+in	Boiled Egg	78	1 large
+in	Omelette	320	3 eggs with cheese
+in	Egg Whites	50	3 large
+in	Bacon	130	3 slices
+in	Sausage	180	2 links
+in	Toast with Butter	115	1 slice
+in	Avocado Toast	290	1 slice
+in	Peanut Butter Toast	175	1 slice
+in	Bagel	280	1 plain
+in	Bagel with Cream Cheese	380	1 whole
+in	Croissant	270	1 medium
+in	Muffin	400	1 large
+in	English Muffin	135	1 whole
+in	Pancakes	350	3 with no syrup
+in	Waffle	220	1 round
+in	French Toast	300	2 slices
+in	Cereal	220	1 bowl with milk
+in	Granola	300	1/2 cup
+in	Granola Bar	140	1 bar
+in	Protein Bar	210	1 bar
+in	Greek Yogurt	130	1 cup nonfat
+in	Breakfast Burrito	500	1 whole
+in	Hash Browns	145	1 patty
+in	Congee	180	1 bowl
+in	Donut	270	1 glazed
+in	Cinnamon Roll	420	1 large
+in	Cheese	115	1 slice, 28 g
+in	Cream Cheese	100	2 tbsp
+in	Butter	100	1 tbsp
+in	Cottage Cheese	185	1 cup low fat
+in	Grapes	105	1 cup
+in	Strawberries	50	1 cup
+in	Blueberries	85	1 cup
+in	Raspberries	65	1 cup
+in	Watermelon	85	1 wedge
+in	Mango	200	1 whole
+in	Pineapple	80	1 cup
+in	Pear	100	1 medium
+in	Peach	60	1 medium
+in	Plum	30	1 whole
+in	Kiwi	45	1 whole
+in	Cherries	95	1 cup
+in	Grapefruit	50	1/2 large
+in	Mandarin	45	1 whole
+in	Papaya	60	1 cup
+in	Dragon Fruit	100	1 cup
+in	Lychee	125	1 cup
+in	Longan	70	1 cup
+in	Jackfruit	155	1 cup
+in	Durian	355	1 cup
+in	Guava	40	1 whole
+in	Pomegranate	235	1 whole
+in	Dates	130	2 whole
+in	Raisins	85	1 small box
+in	Fruit Salad	100	1 cup
+in	Broccoli	55	1 cup cooked
+in	Carrot	25	1 medium
+in	Corn	90	1 ear
+in	Sweet Potato	115	1 medium
+in	Mashed Potatoes	215	1 cup
+in	Tomato	20	1 medium
+in	Cucumber	45	1 whole
+in	Spinach	40	1 cup cooked
+in	Green Beans	45	1 cup
+in	Peas	125	1 cup
+in	Mushrooms	45	1 cup cooked
+in	Onion	45	1 medium
+in	Bell Pepper	25	1 medium
+in	Cauliflower	30	1 cup cooked
+in	Kimchi	25	1 cup
+in	Edamame	190	1 cup shelled
+in	Tofu	145	100 g firm
+in	Stir Fried Vegetables	150	1 cup
+in	Coleslaw	175	1/2 cup
+in	Caesar Salad	360	1 bowl
+in	Chicken Salad	400	1 bowl
+in	Greek Salad	230	1 bowl
+in	Brown Rice	215	1 cup cooked
+in	Fried Rice	350	1 cup
+in	Sticky Rice	170	1 cup
+in	Broken Rice	650	1 plate with pork
+in	Quinoa	220	1 cup cooked
+in	Noodles	220	1 cup cooked
+in	Instant Noodles	380	1 pack
+in	Naan	260	1 piece
+in	Tortilla	140	1 medium, flour
+in	Pita	165	1 large
+in	Chicken Thigh	210	100 g cooked
+in	Fried Chicken	320	1 thigh piece
+in	Grilled Chicken	165	100 g
+in	Chicken Wings	430	5 wings
+in	Chicken Nuggets	270	6 pieces
+in	Chicken Sandwich	440	1 whole
+in	Roast Chicken	240	100 g with skin
+in	Ground Beef	250	100 g cooked
+in	Beef Stew	230	1 cup
+in	Beef Jerky	115	28 g
+in	Meatballs	285	100 g
+in	Ribs	400	3 pork ribs
+in	Pork Chop	230	100 g cooked
+in	Pork Belly	390	75 g
+in	Ham	45	1 slice
+in	Turkey	190	100 g roasted
+in	Lamb Chop	290	100 g
+in	Duck	340	100 g with skin
+in	Shrimp	100	100 g cooked
+in	Tuna	130	1 can in water
+in	Fish	130	100 g white, cooked
+in	Fried Fish	230	100 g
+in	Fish and Chips	850	1 plate
+in	Crab	85	100 g
+in	Lobster	90	100 g
+in	Squid	175	100 g fried
+in	Sushi	350	8 piece roll
+in	Salmon Sushi	60	1 piece
+in	Sashimi	130	6 slices
+in	Poke Bowl	600	1 bowl
+in	Onigiri	180	1 piece
+in	Cheeseburger	300	1 small
+in	Double Cheeseburger	440	1 fast food
+in	Hot Dog	290	1 with bun
+in	Pepperoni Pizza	310	1 slice
+in	Burrito	700	1 large
+in	Burrito Bowl	650	1 bowl
+in	Taco	170	1 whole
+in	Quesadilla	500	1 whole
+in	Nachos	350	1 small plate
+in	Guacamole	45	2 tbsp
+in	Tuna Sandwich	400	1 whole
+in	Grilled Cheese	390	1 sandwich
+in	BLT	450	1 sandwich
+in	Club Sandwich	590	1 whole
+in	Peanut Butter Sandwich	380	1 with jam
+in	Wrap	430	1 chicken
+in	Onion Rings	400	1 medium
+in	Mac and Cheese	350	1 cup
+in	Spaghetti Bolognese	400	1 plate
+in	Carbonara	580	1 plate
+in	Lasagna	380	1 piece
+in	Ramen	550	1 bowl
+in	Udon	350	1 bowl
+in	Soba	300	1 bowl
+in	Pad Thai	650	1 plate
+in	Lo Mein	500	1 plate
+in	Chow Mein	480	1 plate
+in	Bibimbap	560	1 bowl
+in	Bulgogi	300	150 g
+in	Korean BBQ	600	1 meal
+in	Tteokbokki	380	1 bowl
+in	Kimbap	420	1 roll
+in	Bun Bo Hue	520	1 bowl
+in	Bun Cha	550	1 serving
+in	Bun Thit Nuong	550	1 bowl
+in	Bun Rieu	450	1 bowl
+in	Hu Tieu	400	1 bowl
+in	Mi Quang	540	1 bowl
+in	Com Tam	650	1 plate
+in	Banh Xeo	350	1 crepe
+in	Banh Cuon	300	1 plate
+in	Banh Bao	300	1 bun
+in	Banh Chung	400	1 piece
+in	Goi Cuon	90	1 fresh roll
+in	Cha Gio	100	1 fried roll
+in	Che	300	1 glass
+in	Spring Roll	150	1 fried
+in	Summer Roll	90	1 roll
+in	Egg Roll	200	1 roll
+in	Dumplings	280	6 pieces
+in	Wonton Soup	220	1 bowl
+in	Dim Sum	350	6 pieces
+in	Orange Chicken	490	1 serving
+in	General Tso Chicken	600	1 serving
+in	Kung Pao Chicken	430	1 cup
+in	Beef and Broccoli	330	1 cup
+in	Sweet and Sour Pork	420	1 cup
+in	Hot Pot	700	1 meal
+in	Curry	350	1 cup
+in	Chicken Curry	300	1 cup
+in	Tikka Masala	400	1 cup
+in	Butter Chicken	440	1 cup
+in	Biryani	500	1 plate
+in	Dal	200	1 cup
+in	Samosa	260	1 whole
+in	Falafel	330	6 pieces
+in	Hummus	70	2 tbsp
+in	Kebab	550	1 wrap
+in	Shawarma	600	1 wrap
+in	Gyro	600	1 wrap
+in	Paella	400	1 plate
+in	Chili	290	1 cup
+in	Baked Beans	240	1 cup
+in	Black Beans	225	1 cup
+in	Lentils	230	1 cup cooked
+in	Chickpeas	270	1 cup
+in	Chicken Soup	90	1 cup
+in	Tomato Soup	90	1 cup
+in	Miso Soup	40	1 bowl
+in	Pumpkin Soup	120	1 cup
+in	Clam Chowder	200	1 cup
+in	Sour Soup	150	1 bowl
+in	Peanuts	165	28 g
+in	Almonds	165	28 g
+in	Cashews	155	28 g
+in	Walnuts	185	28 g
+in	Mixed Nuts	170	28 g
+in	Sunflower Seeds	165	28 g
+in	Peanut Butter	190	2 tbsp
+in	Jam	50	1 tbsp
+in	Honey	65	1 tbsp
+in	Sugar	16	1 tsp
+in	Maple Syrup	50	1 tbsp
+in	Condensed Milk	60	1 tbsp
+in	Olive Oil	120	1 tbsp
+in	Mayonnaise	95	1 tbsp
+in	Ketchup	15	1 tbsp
+in	Ranch Dressing	130	2 tbsp
+in	Soy Sauce	10	1 tbsp
+in	Fish Sauce	6	1 tbsp
+in	Popcorn	90	3 cups, plain
+in	Potato Chips	150	28 g
+in	Tortilla Chips	140	28 g
+in	Pretzels	110	28 g
+in	Crackers	80	5 crackers
+in	Rice Cake	35	1 whole
+in	Seaweed Snack	25	1 pack
+in	Trail Mix	175	1/4 cup
+in	Milk Chocolate	235	1 bar, 43 g
+in	Candy	110	28 g
+in	Gummy Bears	140	17 pieces
+in	Brownie	240	1 square
+in	Cake	350	1 slice
+in	Cheesecake	400	1 slice
+in	Birthday Cake	350	1 slice
+in	Apple Pie	400	1 slice
+in	Cupcake	300	1 with icing
+in	Banana Bread	200	1 slice
+in	Pudding	150	1/2 cup
+in	Flan	220	1 piece
+in	Tiramisu	400	1 piece
+in	Macaron	80	1 piece
+in	Mooncake	700	1 whole
+in	Mochi	100	1 piece
+in	Frozen Yogurt	200	1 cup
+in	Popsicle	45	1 bar
+in	Milkshake	530	1 medium
+out	Walking	130	30 min
+out	Running	330	30 min
+out	Cycling	270	30 min
+out	Swimming	250	30 min
+out	Gym	170	30 min
+out	Weight Lifting	120	30 min
+out	Fast Walking	170	30 min
+out	Jogging	250	30 min
+out	Treadmill	280	30 min
+out	Stationary Bike	240	30 min
+out	Elliptical	180	30 min
+out	Rowing	250	30 min
+out	Stair Climbing	280	30 min
+out	Hiking	210	30 min
+out	Yoga	100	30 min
+out	Pilates	105	30 min
+out	HIIT	290	30 min
+out	Jump Rope	390	30 min
+out	Dancing	180	30 min
+out	Aerobics	230	30 min
+out	Basketball	230	30 min
+out	Soccer	250	30 min
+out	Football	280	30 min
+out	Tennis	250	30 min
+out	Table Tennis	140	30 min
+out	Badminton	190	30 min
+out	Pickleball	180	30 min
+out	Volleyball	140	30 min
+out	Golf	170	30 min, walking
+out	Bowling	105	30 min
+out	Boxing	270	30 min, bag
+out	Martial Arts	350	30 min
+out	Rock Climbing	280	30 min
+out	Skateboarding	175	30 min
+out	Skating	245	30 min
+out	Skiing	245	30 min
+out	Snowboarding	185	30 min
+out	Surfing	105	30 min
+out	Kayaking	175	30 min
+out	Stretching	80	30 min
+out	Push Ups	130	30 min
+out	House Cleaning	115	30 min
+out	Gardening	135	30 min
+out	Mowing the Lawn	190	30 min
+out	Cooking	75	30 min
+out	Moving Boxes	230	30 min
+out	Playing with Kids	130	30 min
+out	Walking the Dog	105	30 min
